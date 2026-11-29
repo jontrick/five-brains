@@ -333,6 +333,8 @@ table.tod th{color:var(--mut);font-weight:500}
     <div class="lbl"><span>What were you just doing?</span><span class="small muted">pick all that apply</span></div>
     <div class="ctx" id="pCtx"></div>
     <div class="row" style="margin-top:6px"><input type="text" id="pCtxNew" placeholder="Something else? e.g. beach walk" style="flex:3;padding:8px 10px"><button class="btn sm" id="pCtxAdd" style="flex:1">Add</button></div>
+    <div class="ctx" id="pCtxSug" style="margin-top:4px"></div>
+    <p class="small muted" style="margin:4px 0 0">Typed tags become a pill after you've used them 3 times.</p>
     <div class="lbl"><span>When?</span><span class="small muted">defaults to now</span></div>
     <div class="row"><div class="ctx" id="pWhenQ" style="flex:2"></div><input type="time" id="pTime" style="flex:1;padding:8px 10px"></div>
     <div class="lbl"><span>What came before it?</span><button class="btn sm dict" data-dict="pNote">Talk</button></div>
@@ -555,7 +557,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.19.0';
+var APP_VERSION = '1.19.1';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -636,16 +638,32 @@ function qFor(k){
 }
 function ctxList(a){ a=a||{}; return a.contexts&&a.contexts.length ? a.contexts : (a.context ? [a.context] : []); }
 var CONTEXTS=['Team meeting','Multi-stakeholder mtg','1-on-1','Deep work','Admin / email','Training','Commute','Family','Side venture','Break','Meal out','Downtime','Date night','Just woke'];
-// Your own tags: anything you've typed in a pulse in the last 60 days becomes a pill, most-used first.
+// Your own tags: type anything in a pulse. It only becomes a pill once you've used it PILL_MIN times in the
+// last 60 days, so one-offs don't clutter the list. Matching ignores case and fillers ("had a", "the").
 // Built from the pulses themselves, so it follows you across devices with no extra setup.
-function customCtx(){ var since=addDays(todayKey(),-60), n={}, lc={}; CONTEXTS.forEach(function(t){ lc[t.toLowerCase()]=1; });
-  S.entries.forEach(function(e){ if(e.kind!=='pulse'||e._deleted||e.date<since) return; ((e.analysis&&e.analysis.contexts)||[]).forEach(function(t){ if(!lc[t.toLowerCase()]) n[t]=(n[t]||0)+1; }); });
-  return Object.keys(n).sort(function(a,b){ return n[b]-n[a]||a.localeCompare(b); }); }
+var PILL_MIN=3;
+function tagKey(t){ return String(t).toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim().replace(/^(had an? |had |an? |the |some )/,''); }
+function customTags(){ var since=addDays(todayKey(),-60), g={}, lc={}; CONTEXTS.forEach(function(t){ lc[tagKey(t)]=1; });
+  S.entries.forEach(function(e){ if(e.kind!=='pulse'||e._deleted||e.date<since) return; ((e.analysis&&e.analysis.contexts)||[]).forEach(function(t){ var k=tagKey(t); if(!k||lc[k]) return;
+    var x=g[k]=g[k]||{n:0,forms:{}}; x.n++; x.forms[t]=(x.forms[t]||0)+1; }); });
+  return Object.keys(g).map(function(k){ var f=g[k].forms; return {key:k, t:Object.keys(f).sort(function(a,b){return f[b]-f[a];})[0], n:g[k].n}; }).sort(function(a,b){ return b.n-a.n||a.t.localeCompare(b.t); }); }
+function customCtx(){ return customTags().filter(function(x){ return x.n>=PILL_MIN; }).map(function(x){ return x.t; }); }
 function ctxPills(){ var c=customCtx(); (PUL.extra||[]).forEach(function(t){ if(c.indexOf(t)<0) c.push(t); }); return CONTEXTS.concat(c); }
+function ctxSuggest(){ var box=$('#pCtxSug'), q=tagKey($('#pCtxNew').value); if(!q){ box.innerHTML=''; return; }
+  var m=customTags().filter(function(x){ return x.n<PILL_MIN && x.key.indexOf(q)>=0; }).slice(0,4);
+  box.innerHTML=m.map(function(x){ return '<button data-t="'+esc(x.t)+'">'+esc(x.t)+' <span class="small muted">'+x.n+'/'+PILL_MIN+'</span></button>'; }).join('');
+  $$('button',box).forEach(function(b){ b.onclick=function(){ $('#pCtxNew').value=b.dataset.t; addCustomCtx(); }; }); }
+// For the system review: how often each tag is used, which pills you never use, and typed tags still building up.
+function tagUsage(from,to){ var n={}; S.entries.forEach(function(e){ if(e.kind!=='pulse'||e._deleted||e.date<from||e.date>to) return; ((e.analysis&&e.analysis.contexts)||[]).forEach(function(t){ n[tagKey(t)]=(n[tagKey(t)]||0)+1; }); });
+  var pills=CONTEXTS.concat(customCtx()), used=[], unused=[];
+  pills.forEach(function(t){ var c=n[tagKey(t)]||0; if(c) used.push({tag:t,uses:c}); else unused.push(t); });
+  used.sort(function(a,b){ return b.uses-a.uses; });
+  return {used:used, unused:unused, building:customTags().filter(function(x){ return x.n<PILL_MIN; }).map(function(x){ return {tag:x.t,uses_60d:x.n}; })}; }
 function addCustomCtx(){ var el=$('#pCtxNew'), t=el.value.replace(/\s+/g,' ').trim(); if(!t) return; if(t.length>30) t=t.slice(0,30);
   t=t.charAt(0).toUpperCase()+t.slice(1); var hit=ctxPills().filter(function(x){ return x.toLowerCase()===t.toLowerCase(); })[0];
-  if(hit) t=hit; else { PUL.extra=(PUL.extra||[]).concat([t]); }
-  if(!PUL.ctx) PUL.ctx=[]; if(PUL.ctx.indexOf(t)<0) PUL.ctx.push(t); el.value=''; renderPulse(); }
+  if(!hit){ var ct=customTags().filter(function(x){ return x.key===tagKey(t); })[0]; if(ct) t=ct.t; } else t=hit;
+  if(ctxPills().indexOf(t)<0) PUL.extra=(PUL.extra||[]).concat([t]);
+  if(!PUL.ctx) PUL.ctx=[]; if(PUL.ctx.indexOf(t)<0) PUL.ctx.push(t); el.value=''; ctxSuggest(); renderPulse(); }
 var BLOCKS=[[4,7,'Early 4–7'],[7,10,'Morning 7–10'],[10,12,'Late am 10–12'],[12,14,'Midday 12–2'],[14,17,'Arvo 2–5'],[17,20,'Evening 5–8'],[20,28,'Night 8+']];
 function brisHour(iso){ var d=bris(new Date(iso)); return d.getHours()+d.getMinutes()/60; }
 function blockOf(iso){ var h=brisHour(iso); if(h<4) h+=24; for(var i=0;i<BLOCKS.length;i++) if(h>=BLOCKS[i][0]&&h<BLOCKS[i][1]) return BLOCKS[i][2]; return BLOCKS[6][2]; }
@@ -870,6 +888,11 @@ function openSystemReview(){
       '<div class="prog" style="margin:6px 0"><i style="width:'+u.pct+'%;background:'+(u.pct>=60?'var(--ok)':u.pct>=25?'var(--warm)':'var(--red)')+'"></i></div>'+
       '<div class="chips pick" data-sv="'+u.id+'">'+['Keep','Simplify','Drop'].map(function(o){return '<span class="chip'+(V[u.id]===o?' on':'')+'">'+o+'</span>';}).join('')+'</div></div>';
   });
+  var TU=tagUsage(from,to);
+  h+='<div class="card" style="margin:6px 0;padding:10px 12px"><b style="font-size:14px">Pulse tags</b>'+
+    '<p class="small" style="margin:6px 0 0"><b>Used:</b> '+(TU.used.length?TU.used.map(function(x){return esc(x.tag)+' ('+x.uses+')';}).join(', '):'none yet')+'</p>'+
+    '<p class="small" style="margin:6px 0 0"><b>Never used:</b> '+(TU.unused.length?esc(TU.unused.join(', ')):'none')+'</p>'+
+    (TU.building.length?'<p class="small muted" style="margin:6px 0 0"><b>Typed, not a pill yet:</b> '+TU.building.map(function(x){return esc(x.tag)+' ('+x.uses_60d+'/'+PILL_MIN+')';}).join(', ')+'</p>':'')+'</div>';
   h+='<div class="lbl"><span>What\'s annoying or not working?</span><button class="btn sm dict" data-dict="srWorse">Talk</button></div><textarea id="srWorse" class="grow" rows="2"></textarea>'+
      '<div class="lbl"><span>What\'s genuinely helping?</span><button class="btn sm dict" data-dict="srBetter">Talk</button></div><textarea id="srBetter" class="grow" rows="2"></textarea>'+
      '<div class="lbl"><span>Ideas to add later (parked for the next review)</span><button class="btn sm dict" data-dict="srPark">Talk</button></div><textarea id="srPark" class="grow" rows="2">'+esc(prev&&prev.parked||'')+'</textarea>'+
@@ -881,9 +904,9 @@ function openSystemReview(){
   $$('#sheetBody [data-dict]').forEach(function(b){ b.onclick=function(){ dictate($('#'+b.dataset.dict), b); }; });
   $('#srAI').onclick=async function(){
     var btn=this; btn.disabled=true; btn.innerHTML='<span class="spin"></span> Thinking…';
-    var rev={date:to, from:from, next:satOnOrBefore(addDays(to,91)), usage:U, votes:Object.assign({},V), worse:$('#srWorse').value.trim(), better:$('#srBetter').value.trim(), parked:$('#srPark').value.trim(), ai:null};
+    var rev={date:to, from:from, next:satOnOrBefore(addDays(to,91)), usage:U, pulse_tags:TU, votes:Object.assign({},V), worse:$('#srWorse').value.trim(), better:$('#srBetter').value.trim(), parked:$('#srPark').value.trim(), ai:null};
     try{
-      rev.ai=await callClaude('You are helping Jon refine his own personal 5 Brains app after using it for a while. Goal from his EPP coach: energy efficiency, so the app itself must cost little energy to use. You get measured usage per feature (days used out of days available), his keep/simplify/drop votes, what annoys him, what helps, his parked ideas, and the previous review if any. Be blunt and practical. Recommend a leaner daily routine: what to keep, what to merge or simplify, what to switch off for now, and which parked ideas are worth adding at the next review. Base it on the numbers. Return ONLY JSON: {"headline":"one line","keep":[""],"simplify":[{"feature":"","how":""}],"switch_off":[{"feature":"","why":""}],"add_next_time":[""],"leaner_day":["the daily routine in 3-6 steps"],"watch_until_next_review":[""]}',
+      rev.ai=await callClaude('You are helping Jon refine his own personal 5 Brains app after using it for a while. Goal from his EPP coach: energy efficiency, so the app itself must cost little energy to use. You get measured usage per feature (days used out of days available), his keep/simplify/drop votes, what annoys him, what helps, his parked ideas, pulse tag usage (pulse_tags: tags used with counts, pills never used, typed tags not yet a pill), and the previous review if any. Say which pulse tags to drop and which typed ones to promote. Be blunt and practical. Recommend a leaner daily routine: what to keep, what to merge or simplify, what to switch off for now, and which parked ideas are worth adding at the next review. Base it on the numbers. Return ONLY JSON: {"headline":"one line","keep":[""],"simplify":[{"feature":"","how":""}],"switch_off":[{"feature":"","why":""}],"add_next_time":[""],"leaner_day":["the daily routine in 3-6 steps"],"watch_until_next_review":[""]}',
         {review:rev, previous_review: (S.reviews||[]).slice(-1)[0]||null, days_tracked: rangeKeys(S.settings.start,to).length});
     }catch(e){ toast('Saved without a recommendation: '+e.message); }
     S.reviews=(S.reviews||[]).concat([rev]); save(); window._srVotes={};
@@ -1048,7 +1071,7 @@ function renderPulse(){
     $$('button',el).forEach(function(b){ b.classList.toggle('on',+b.dataset.v===PUL[x[1]]); }); $(x[2]).textContent=scaleWord(x[3],PUL[x[1]]); });
   if(!PUL.ctx||typeof PUL.ctx==='string') PUL.ctx=PUL.ctx?[PUL.ctx]:[];
   var c=$('#pCtx'), list=ctxPills(), sig=list.join('|'); if(c.dataset.sig!==sig){ c.dataset.sig=sig; c.innerHTML=''; list.forEach(function(t){ var b=document.createElement('button'); b.textContent=t; b.onclick=function(){ var i=PUL.ctx.indexOf(t); if(i>=0) PUL.ctx.splice(i,1); else PUL.ctx.push(t); renderPulse(); }; c.appendChild(b); });
-    $('#pCtxAdd').onclick=addCustomCtx; $('#pCtxNew').onkeydown=function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); addCustomCtx(); } }; }
+    $('#pCtxAdd').onclick=addCustomCtx; $('#pCtxNew').oninput=ctxSuggest; $('#pCtxNew').onkeydown=function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); addCustomCtx(); } }; }
   $$('button',c).forEach(function(b){ b.classList.toggle('on',PUL.ctx.indexOf(b.textContent)>=0); });
   var wq=$('#pWhenQ'); if(!wq.children.length){ [['Now',0],['30 min ago',30],['1 hr ago',60],['2 hr ago',120]].forEach(function(o){ var b=document.createElement('button'); b.textContent=o[0]; b.dataset.m=o[1]; b.onclick=function(){ PUL.ago=o[1]; var d=bris(new Date(Date.now()-o[1]*60000)); $('#pTime').value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); renderPulse(); }; wq.appendChild(b); });
     $('#pTime').onchange=function(){ PUL.ago=null; renderPulse(); }; }
@@ -1066,7 +1089,7 @@ function logPulse(){
   var when=new Date(at).toISOString(), note=$('#pNote').value.trim(), tags=(PUL.ctx||[]).slice();
   S.entries.unshift({id:uuid(),date:key(bris(new Date(at))),kind:'pulse',transcript:note,analysis:{energy:PUL.e,revs:PUL.r,contexts:tags,context:tags.join(' + ')||null,block:blockOf(when),logged_at:new Date(nowMs).toISOString()},created_at:when,updated_at:new Date(nowMs).toISOString(),_dirty:true});
   if(DICT.on && DICT.btn) dictate($('#pNote'), DICT.btn);
-  PUL={e:null,r:null,ctx:[],ago:0}; $('#pNote').value=''; $('#pCtxNew').value=''; autoGrow($('#pNote')); FOLD.pulse=true; touchDay(); renderToday(); renderHeader(); toast('Pulse logged · '+hhmm(when)+' · '+blockOf(when));
+  PUL={e:null,r:null,ctx:[],ago:0}; $('#pNote').value=''; $('#pCtxNew').value=''; $('#pCtxSug').innerHTML=''; autoGrow($('#pNote')); FOLD.pulse=true; touchDay(); renderToday(); renderHeader(); toast('Pulse logged · '+hhmm(when)+' · '+blockOf(when));
 }
 function tsOf(x){ return typeof x==='string'?x:(x&&x.at); }
 var LOCS=['Home','Office','Car','Café / out','Gym','Other'];
