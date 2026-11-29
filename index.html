@@ -36,6 +36,13 @@ header.top{display:flex;align-items:flex-end;justify-content:space-between;paddi
 .dayn small{font-size:15px;color:var(--mut);font-weight:500;margin-left:4px}
 .sub{color:var(--mut);font-size:13px}
 .streak{text-align:right}
+header.top{gap:10px;align-items:center}
+.brandL{width:44px;height:44px;border-radius:12px;flex:none;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.brandR{flex:none;display:block;line-height:0}.brandR img{width:44px;height:44px;border-radius:12px;border:1px solid rgba(201,162,74,.55);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.brandmid{flex:1;min-width:0}
+.brandtag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:650;margin-bottom:2px}
+#v-today.dayclosed > :not(#closeBox):not(#verLine){display:none}
+#v-today.dayclosed #closeBox .card{margin-top:4px}
 .streak b{font-size:22px;color:var(--warm)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:12px 0}
 .card h2{font-size:16px;display:flex;align-items:center;gap:8px;margin-bottom:10px}
@@ -256,11 +263,14 @@ table.tod th{color:var(--mut);font-weight:500}
 <body>
 
 <header class="top">
-  <div>
+  <img class="brandL" src="icons/icon-192.png" alt="EPP 5 Brains">
+  <div class="brandmid">
+    <div class="brandtag">5 Brains · EPP</div>
     <div class="dayn" id="hDay"></div>
     <div class="sub" id="hDate"></div>
   </div>
   <div class="streak"><b id="hStreak">0</b><div class="sub">day streak</div></div>
+  <a class="brandR" href="https://projectphoenix-app.com" target="_blank" rel="noopener" title="Open Phoenix"><img src="icons/phoenix-192.png" alt="Phoenix"></a>
 </header>
 
 <main class="wrap">
@@ -557,7 +567,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.19.2';
+var APP_VERSION = '1.20.0';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -801,14 +811,19 @@ function pendingMiss(){
 }
 function isSunday(){ return bris().getDay()===0; }
 function weekMisses(){ var t=todayKey(), out=[]; for(var i=1;i<=7;i++){ var k=addDays(t,-i); if(k<S.settings.start||isOff(k)) continue; if(!isPerfect(k)) out.push({k:k, miss:(S.days[k]&&S.days[k].log&&S.days[k].log.miss)||null}); } return out; }
+// Once the day is closed, Today collapses to just the closed card (tap Show the day to see it all again).
+var SHOWDAY=null;
 function renderClose(){
   var box=$('#closeBox'); if(!box) return; var k=todayKey(), d=day(k), L=d.log||{};
+  if(!L.closed) $('#v-today').classList.remove('dayclosed');
   if(L.closed){
     var req=reqFor(k), dn=req.filter(function(h){return habitDone(h,k);}).length;
     box.innerHTML='<div class="card closed"><h2>'+ic('checks')+' Day closed <span class="tag ok">'+(isOff(k)?esc((DAY_TYPES.filter(function(x){return x[0]===dayType(k);})[0]||[])[1]||'off'):dn+'/'+req.length+' done')+'</span></h2>'+
       '<p class="small muted" style="margin:0">Closed at '+hhmm(L.closed.at)+(L.closed.note?' · '+esc(L.closed.note):'')+'. You can still change anything until midnight.</p>'+
-      '<button class="btn sm" style="margin-top:8px" id="reopenDay">Reopen</button></div>';
-    $('#reopenDay').onclick=function(){ delete rlog(k).closed; touchDay(k); renderToday(); };
+      '<div class="row" style="margin-top:8px"><button class="btn sm" id="showDay">'+(SHOWDAY===k?'Hide the day':'Show the day')+'</button><button class="btn sm" id="reopenDay">Reopen</button></div></div>';
+    $('#v-today').classList.toggle('dayclosed', SHOWDAY!==k);
+    $('#showDay').onclick=function(){ SHOWDAY=(SHOWDAY===k?null:k); renderToday(); window.scrollTo(0,0); };
+    $('#reopenDay').onclick=function(){ delete rlog(k).closed; SHOWDAY=null; touchDay(k); renderToday(); };
     return;
   }
   var late=bris().getHours()>=17;

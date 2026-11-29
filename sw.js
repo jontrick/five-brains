@@ -1,6 +1,6 @@
 // 5 Brains service worker — bump VERSION on every deploy to refresh the cache.
-const VERSION = 'fb-1.19.2';
-const SHELL = ['./', './index.html', './manifest.json', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
+const VERSION = 'fb-1.20.0';
+const SHELL = ['./', './index.html', './manifest.json', './icons/icon-180.png', './icons/icon-192.png', './icons/phoenix-192.png', './icons/icon-512.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
 
 self.addEventListener('install', e => {
