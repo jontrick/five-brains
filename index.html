@@ -332,6 +332,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <div class="scale s" id="pRs"></div>
     <div class="lbl"><span>What were you just doing?</span><span class="small muted">pick all that apply</span></div>
     <div class="ctx" id="pCtx"></div>
+    <div class="row" style="margin-top:6px"><input type="text" id="pCtxNew" placeholder="Something else? e.g. beach walk" style="flex:3;padding:8px 10px"><button class="btn sm" id="pCtxAdd" style="flex:1">Add</button></div>
     <div class="lbl"><span>When?</span><span class="small muted">defaults to now</span></div>
     <div class="row"><div class="ctx" id="pWhenQ" style="flex:2"></div><input type="time" id="pTime" style="flex:1;padding:8px 10px"></div>
     <div class="lbl"><span>What came before it?</span><button class="btn sm dict" data-dict="pNote">Talk</button></div>
@@ -554,7 +555,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.18.3';
+var APP_VERSION = '1.19.0';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -634,7 +635,17 @@ function qFor(k){
   return {brain:b.id, text:list[Math.floor(n/5)%list.length]};
 }
 function ctxList(a){ a=a||{}; return a.contexts&&a.contexts.length ? a.contexts : (a.context ? [a.context] : []); }
-var CONTEXTS=['Team meeting','Multi-stakeholder mtg','1-on-1','Deep work','Admin / email','Training','Commute','Family','Side venture','Break','Just woke'];
+var CONTEXTS=['Team meeting','Multi-stakeholder mtg','1-on-1','Deep work','Admin / email','Training','Commute','Family','Side venture','Break','Meal out','Downtime','Date night','Just woke'];
+// Your own tags: anything you've typed in a pulse in the last 60 days becomes a pill, most-used first.
+// Built from the pulses themselves, so it follows you across devices with no extra setup.
+function customCtx(){ var since=addDays(todayKey(),-60), n={}, lc={}; CONTEXTS.forEach(function(t){ lc[t.toLowerCase()]=1; });
+  S.entries.forEach(function(e){ if(e.kind!=='pulse'||e._deleted||e.date<since) return; ((e.analysis&&e.analysis.contexts)||[]).forEach(function(t){ if(!lc[t.toLowerCase()]) n[t]=(n[t]||0)+1; }); });
+  return Object.keys(n).sort(function(a,b){ return n[b]-n[a]||a.localeCompare(b); }); }
+function ctxPills(){ var c=customCtx(); (PUL.extra||[]).forEach(function(t){ if(c.indexOf(t)<0) c.push(t); }); return CONTEXTS.concat(c); }
+function addCustomCtx(){ var el=$('#pCtxNew'), t=el.value.replace(/\s+/g,' ').trim(); if(!t) return; if(t.length>30) t=t.slice(0,30);
+  t=t.charAt(0).toUpperCase()+t.slice(1); var hit=ctxPills().filter(function(x){ return x.toLowerCase()===t.toLowerCase(); })[0];
+  if(hit) t=hit; else { PUL.extra=(PUL.extra||[]).concat([t]); }
+  if(!PUL.ctx) PUL.ctx=[]; if(PUL.ctx.indexOf(t)<0) PUL.ctx.push(t); el.value=''; renderPulse(); }
 var BLOCKS=[[4,7,'Early 4–7'],[7,10,'Morning 7–10'],[10,12,'Late am 10–12'],[12,14,'Midday 12–2'],[14,17,'Arvo 2–5'],[17,20,'Evening 5–8'],[20,28,'Night 8+']];
 function brisHour(iso){ var d=bris(new Date(iso)); return d.getHours()+d.getMinutes()/60; }
 function blockOf(iso){ var h=brisHour(iso); if(h<4) h+=24; for(var i=0;i<BLOCKS.length;i++) if(h>=BLOCKS[i][0]&&h<BLOCKS[i][1]) return BLOCKS[i][2]; return BLOCKS[6][2]; }
@@ -1036,7 +1047,8 @@ function renderPulse(){
   [['#pEs','e','#pE','energy'],['#pRs','r','#pR','revs']].forEach(function(x){ var el=$(x[0]); if(!el.children.length){ fillScale(el,x[3]); el.onclick=function(ev){ var t=ev.target.closest('button'); var v=t?+t.dataset.v:0; if(!v) return; PUL[x[1]]=PUL[x[1]]===v?null:v; renderPulse(); }; }
     $$('button',el).forEach(function(b){ b.classList.toggle('on',+b.dataset.v===PUL[x[1]]); }); $(x[2]).textContent=scaleWord(x[3],PUL[x[1]]); });
   if(!PUL.ctx||typeof PUL.ctx==='string') PUL.ctx=PUL.ctx?[PUL.ctx]:[];
-  var c=$('#pCtx'); if(!c.children.length){ CONTEXTS.forEach(function(t){ var b=document.createElement('button'); b.textContent=t; b.onclick=function(){ var i=PUL.ctx.indexOf(t); if(i>=0) PUL.ctx.splice(i,1); else PUL.ctx.push(t); renderPulse(); }; c.appendChild(b); }); }
+  var c=$('#pCtx'), list=ctxPills(), sig=list.join('|'); if(c.dataset.sig!==sig){ c.dataset.sig=sig; c.innerHTML=''; list.forEach(function(t){ var b=document.createElement('button'); b.textContent=t; b.onclick=function(){ var i=PUL.ctx.indexOf(t); if(i>=0) PUL.ctx.splice(i,1); else PUL.ctx.push(t); renderPulse(); }; c.appendChild(b); });
+    $('#pCtxAdd').onclick=addCustomCtx; $('#pCtxNew').onkeydown=function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); addCustomCtx(); } }; }
   $$('button',c).forEach(function(b){ b.classList.toggle('on',PUL.ctx.indexOf(b.textContent)>=0); });
   var wq=$('#pWhenQ'); if(!wq.children.length){ [['Now',0],['30 min ago',30],['1 hr ago',60],['2 hr ago',120]].forEach(function(o){ var b=document.createElement('button'); b.textContent=o[0]; b.dataset.m=o[1]; b.onclick=function(){ PUL.ago=o[1]; var d=bris(new Date(Date.now()-o[1]*60000)); $('#pTime').value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); renderPulse(); }; wq.appendChild(b); });
     $('#pTime').onchange=function(){ PUL.ago=null; renderPulse(); }; }
@@ -1054,7 +1066,7 @@ function logPulse(){
   var when=new Date(at).toISOString(), note=$('#pNote').value.trim(), tags=(PUL.ctx||[]).slice();
   S.entries.unshift({id:uuid(),date:key(bris(new Date(at))),kind:'pulse',transcript:note,analysis:{energy:PUL.e,revs:PUL.r,contexts:tags,context:tags.join(' + ')||null,block:blockOf(when),logged_at:new Date(nowMs).toISOString()},created_at:when,updated_at:new Date(nowMs).toISOString(),_dirty:true});
   if(DICT.on && DICT.btn) dictate($('#pNote'), DICT.btn);
-  PUL={e:null,r:null,ctx:[],ago:0}; $('#pNote').value=''; autoGrow($('#pNote')); FOLD.pulse=true; touchDay(); renderToday(); renderHeader(); toast('Pulse logged · '+hhmm(when)+' · '+blockOf(when));
+  PUL={e:null,r:null,ctx:[],ago:0}; $('#pNote').value=''; $('#pCtxNew').value=''; autoGrow($('#pNote')); FOLD.pulse=true; touchDay(); renderToday(); renderHeader(); toast('Pulse logged · '+hhmm(when)+' · '+blockOf(when));
 }
 function tsOf(x){ return typeof x==='string'?x:(x&&x.at); }
 var LOCS=['Home','Office','Car','Café / out','Gym','Other'];
@@ -2126,18 +2138,18 @@ function renderAll(){ renderHeader(); if(VIEW==='today') renderToday(); if(VIEW=
 hydrateIcons(document); applySkin(S.settings.skin); bindToday(); bindRec(); bindSettings(); renderAll(); initSB();
 // ── Drafts: anything typed or dictated but not yet logged is kept, so a screen lock, iOS dropping the app,
 // or an update reload never loses it. Saved every 1.5 s and whenever the app goes to the background.
-var DRAFT_IDS=['pNote','cNote','mNote','wkAns'];
+var DRAFT_IDS=['pNote','pCtxNew','cNote','mNote','wkAns'];
 function saveDrafts(){ try{
   var f={}; DRAFT_IDS.forEach(function(id){ var el=document.getElementById(id); if(el&&el.value.trim()) f[id]=el.value; });
   var recOn=$('#rec').classList.contains('on'), rt=$('#recTx').value;
   var pulOn=!!(PUL&&(PUL.e||PUL.r||(PUL.ctx&&PUL.ctx.length)));
   if(!Object.keys(f).length && !(recOn&&rt.trim()) && !pulOn){ localStorage.removeItem('fb_drafts'); return; }
-  localStorage.setItem('fb_drafts', JSON.stringify({day:todayKey(), at:Date.now(), f:f, pul:pulOn?{e:PUL.e,r:PUL.r,ctx:PUL.ctx}:null, rec:recOn&&rt.trim()?{mode:REC.mode,tx:rt}:null}));
+  localStorage.setItem('fb_drafts', JSON.stringify({day:todayKey(), at:Date.now(), f:f, pul:pulOn?{e:PUL.e,r:PUL.r,ctx:PUL.ctx,extra:PUL.extra||[]}:null, rec:recOn&&rt.trim()?{mode:REC.mode,tx:rt}:null}));
 }catch(e){} }
 function restoreDrafts(){ try{
   var D=JSON.parse(localStorage.getItem('fb_drafts')||'null'); if(!D||D.day!==todayKey()||Date.now()-D.at>12*3600e3) return;
   var got=false;
-  if(D.pul){ PUL.e=D.pul.e; PUL.r=D.pul.r; PUL.ctx=D.pul.ctx||[]; got=true; }
+  if(D.pul){ PUL.e=D.pul.e; PUL.r=D.pul.r; PUL.ctx=D.pul.ctx||[]; PUL.extra=D.pul.extra||[]; got=true; }
   Object.keys(D.f||{}).forEach(function(id){ var el=document.getElementById(id); if(el&&!el.value.trim()){ el.value=D.f[id]; autoGrow&&autoGrow(el); got=true; } });
   if(D.pul||(D.f&&D.f.pNote)){ FOLD.pulse=false; renderPulse(); applyFolds(); }
   if(D.rec){ openRec(D.rec.mode); $('#recTx').value=D.rec.tx; got=true; }
