@@ -557,7 +557,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.19.1';
+var APP_VERSION = '1.19.2';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1596,7 +1596,7 @@ function entryRow(e){
   return '<button class="ent" data-id="'+e.id+'"><div class="t">'+ICON[e.kind]+' <span class="small muted">'+esc(niceDate(e.date))+'</span>'+tag+'</div><p>'+esc(title)+'</p></button>';
 }
 function bindEntryRows(root){ $$('.ent',root).forEach(function(b){ b.onclick=function(){ openEntry(b.dataset.id); }; }); }
-var SPOT_RE=/\b(can you|could you|need to (add|build|make|try|start|get|set up)|would be (good|great|nice|cool|handy)|it'?d be (good|great|nice|cool)|what if|maybe i (could|should|need)|i (could|should) (try|start|build|make|set up)|an idea|idea is|i want to (build|make|try|add|start)|i wish|wish (there|it)|how about|we should|should (add|build|make|try))\b/i;
+var SPOT_RE=/\b(i want (it|the|to|a|my|this|that|completed|more|less)|i'?d (like|love)|would (like|love)|i need (it|the|a|to|more)|it (should|needs to)|make (it|the|this) (more|less|feel|look)|need (more|less) |can you|could you|need to (add|build|make|try|start|get|set up)|would be (good|great|nice|cool|handy)|it'?d be (good|great|nice|cool)|what if|maybe i (could|should|need)|i (could|should) (try|start|build|make|set up)|an idea|idea is|i want to (build|make|try|add|start)|i wish|wish (there|it)|how about|we should|should (add|build|make|try))\b/i;
 function spotSentences(txt){ if(!txt) return []; var out=[];
   String(txt).replace(/\s+/g,' ').split(/(?<=[.!?])\s+/).forEach(function(x){ x=x.trim(); var m=SPOT_RE.exec(x); if(!m) return;
     if(x.length<=200){ out.push(x); return; }
@@ -1607,8 +1607,9 @@ function spottedIdeas(){
   var sent=S.spotSent||{}, out=[], st=S.settings.start||''; var swept={}; Object.keys(sent).forEach(function(x){ var h=x.indexOf('#'); if(x.slice(0,4)!=='day:'&&h>0) swept[x.slice(0,h)]=1; });
   function add(key,date,at,src,text,ai){ if(sent[key]) return; out.push({key:key,date:date,at:at,src:src,text:text,ai:!!ai}); }
   S.entries.forEach(function(e){ if(e._deleted||e.kind==='ideas'||e.kind==='weekly'||(e.date&&e.date<st)) return;
+    if(e.toSweep && !sent[e.id+'#m']){ var ma=e.analysis||{}; add(e.id+'#m',e.date,e.created_at,(e.kind==='pulse'?'Pulse note':'Feelings & thoughts')+', added by you',(ma.summary?ma.summary+' | In my words: ':'')+e.transcript.replace(/\s+/g,' ').trim().slice(0,600)); return; }
     if(swept[e.id]) return; var src=e.kind==='pulse'?'Pulse note':'Feelings & thoughts', a=e.analysis;
-    if(a&&Array.isArray(a.ideas_mentioned)&&!a._partial){ a.ideas_mentioned.forEach(function(m,i){ if(m&&m.idea) add(e.id+'#ai'+i,e.date,e.created_at,src,m.idea+(m.quote?' (in my words: "'+m.quote+'")':''),true); }); }
+    if(a&&Array.isArray(a.ideas_mentioned)&&a.ideas_mentioned.length&&!a._partial){ a.ideas_mentioned.forEach(function(m,i){ if(m&&m.idea) add(e.id+'#ai'+i,e.date,e.created_at,src,m.idea+(m.quote?' (in my words: "'+m.quote+'")':''),true); }); }
     else spotSentences(e.transcript).forEach(function(t,i){ add(e.id+'#'+i,e.date,e.created_at,src,t); }); });
   Object.keys(S.days).forEach(function(k){ if(k<st) return; var L=(S.days[k]&&S.days[k].log)||{};
     spotSentences(L.am_thoughts).forEach(function(t,i){ add('day:'+k+':am#'+t.slice(0,80),k,null,'Morning thoughts',t); });
@@ -1735,10 +1736,11 @@ function openEntry(id){
   else if(!e.analysis && e._err) h+='<p class="small" style="color:var(--warm)">Your entry is saved. The reflection failed: '+esc(e._err)+'</p>';
   if(e.analysis && e.analysis._partial) h+='<p class="small muted">This reflection was cut short, so a few sections may be missing. Tap Re-run reflection for the full version.</p>';
   h+=analysisHTML(e);
-  h+='<div class="row" style="margin-top:16px">'+(e.kind==='feelings'||e.kind==='ideas'?'<button class="btn sm" id="shRe">'+(e.analysis?'Re-run reflection':'Reflect')+'</button>':'')+'<button class="btn sm" id="shDel" style="color:var(--red)">Delete</button></div>';
+  h+='<div class="row" style="margin-top:16px">'+(e.kind==='feelings'||e.kind==='ideas'?'<button class="btn sm" id="shRe">'+(e.analysis?'Re-run reflection':'Reflect')+'</button>':'')+(e.kind==='feelings'||e.kind==='pulse'?'<button class="btn sm" id="shSw">'+(e.toSweep?'In next idea sweep':'Add to idea sweep')+'</button>':'')+'<button class="btn sm" id="shDel" style="color:var(--red)">Delete</button></div>';
   $('#sheetBody').innerHTML=h; $('#sheet').classList.add('on');
   $('#shClose').onclick=closeSheet;
   var tx=$('#shTx'); if(tx) tx.onchange=function(){ e.transcript=tx.value; e.updated_at=new Date().toISOString(); e._dirty=true; save(); queueSync(); };
+  var sw=$('#shSw'); if(sw) sw.onclick=function(){ e.toSweep=true; if(S.spotSent) delete S.spotSent[e.id+'#m']; save(); sw.textContent='In next idea sweep'; toast('Added to your next idea sweep'); };
   var re=$('#shRe'); if(re) re.onclick=function(){ if(tx){ e.transcript=tx.value; } reflectEntry(e.id); };
   $('#shDel').onclick=async function(){ if(!(await ask('Delete this entry?','Delete'))) return; e._deleted=true; e._dirty=true; e.updated_at=new Date().toISOString(); save(); queueSync(); closeSheet(); renderAll(); };
 }
