@@ -495,7 +495,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <div class="lbl"><span>Endpoint (Anthropic Messages-compatible proxy)</span></div>
     <input id="sAiUrl" placeholder="https://…">
     <div class="lbl"><span>Model</span></div>
-    <select id="sAiModel"><option value="claude-sonnet-4-5">Sonnet (fast, recommended)</option><option value="claude-opus-5-5">Opus (deeper, often too slow via proxy)</option></select>
+    <select id="sAiModel"><option value="claude-sonnet-5-5">Sonnet (fast, recommended)</option><option value="claude-opus-5-5">Opus (deeper, often too slow via proxy)</option></select>
     <div class="lbl"><span>About me (context for reflections)</span></div>
     <textarea id="sAbout" rows="4" placeholder="Anything from your 5 Brains assessment the reflections should know: strengths, watch-outs, goals."></textarea>
     <div class="sp"></div>
@@ -567,7 +567,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.20.0';
+var APP_VERSION = '1.20.1';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -682,11 +682,12 @@ function pulsesOn(k){ return S.entries.filter(function(e){return e.kind==='pulse
 function rlog(k){ var d=day(k); if(!d.log) d.log={}; ['walk','snack','breath'].forEach(function(x){ if(!d.log[x]) d.log[x]=[]; }); if(!d.log.times) d.log.times={}; return d.log; }
 
 // ───────────────────────── state ─────────────────────────
+var AI_DEFAULT='claude-sonnet-5-5', AI_MODELS=['claude-sonnet-5-5','claude-opus-5-5'];
 var S = load();
 function blank(){
   return {
     settings:{ start: todayKey(), water:4500, kcalTol:150,
-      aiUrl:'https://phoenix-coach.jon-d87.workers.dev', aiModel:'claude-sonnet-4-5', reportDate:'2026-12-16', reportAI:null, snackT:3, walkT:1, pulseT:3,
+      aiUrl:'https://phoenix-coach.jon-d87.workers.dev', aiModel:'claude-sonnet-5-5', reportDate:'2026-12-16', reportAI:null, snackT:3, walkT:1, pulseT:3,
       about:'From my EPP 5Brains debrief (David Munro): Core theme is energy efficiency — performance = energy x capability; capability is constant, energy fluctuates. Goal: same or better outcome for less energy, finish with 20% in the tank. Observed: I read rooms well and build real relationships, but multi-stakeholder settings drain the battery (energy cost, not capability). I look calm on the surface while running high revs underneath — keeping the mask on for the team is a big drain. My goals reset upward mid-day so I finish feeling I missed. Focus 1: protect energy via the diary — review a day ahead, break up draining back-to-backs, follow heavy meetings with energising ones, walk-and-talk 1-on-1s when low. Focus 2: daily active recovery — 7-min walk, protein/carb snack 3-4x/day, regular water, horizon in view, 4-in/6-out breathing x4. Habits: log what precedes highs and lows; invite the team to flag when I look flat or at my best.' },
     habits: JSON.parse(JSON.stringify(DEFAULT_HABITS)),
     brains: JSON.parse(JSON.stringify(DEFAULT_BRAINS)),
@@ -716,7 +717,8 @@ function load(){
       if(s.settings.water===3000) s.settings.water=4500;
       s.scale5=true;
     }
-    if(s.settings.aiModel==='claude-opus-5-5' && !s.modelSonnet){ s.settings.aiModel='claude-sonnet-4-5'; } s.modelSonnet=true; // v1.12.3: Sonnet (Opus too slow via proxy)
+    if(s.settings.aiModel==='claude-opus-5-5' && !s.modelSonnet){ s.settings.aiModel=AI_DEFAULT; } s.modelSonnet=true;
+    if(AI_MODELS.indexOf(s.settings.aiModel)<0) s.settings.aiModel=AI_DEFAULT; // v1.20.1: Sonnet 4.5 retired 30 Nov 2026 // v1.12.3: Sonnet (Opus too slow via proxy)
     (s.habits||[]).forEach(function(h){ if(h.name==='Recovery snacks') h.name='Meals & snacks'; if(!s.woSet && (h.id==='diary'||h.id==='pulse'||h.id==='walktalk')) h.workOnly=true; }); s.woSet=true;
     (s.habits||[]).forEach(function(h){ if(h.auto==='brains'){ h.id='q'; h.name='Today\'s question'; h.auto='question'; } });
     return s; } }catch(e){}
@@ -1512,7 +1514,20 @@ function repairJson(t){
   }
   return null;
 }
+// Current models. If Anthropic retires one, the app switches to AI_DEFAULT by itself and retries once.
+function retiredModel(msg){ return /not[_ ]found|retired|deprecat|does not exist|invalid model/i.test(String(msg||'')); }
 async function callClaude(prompt, payload){
+  try{ return await callClaude1(prompt, payload); }
+  catch(err){
+    if(retiredModel(err.message) && S.settings.aiModel!==AI_DEFAULT && !callClaude._swapped){
+      callClaude._swapped=true; S.settings.aiModel=AI_DEFAULT; save();
+      try{ var out=await callClaude1(prompt,payload); toast('That AI model was retired, so I switched to the current Sonnet.'); return out; }
+      finally{ callClaude._swapped=false; }
+    }
+    throw err;
+  }
+}
+async function callClaude1(prompt, payload){
   var body = { model:S.settings.aiModel, max_tokens:/opus/.test(S.settings.aiModel)?1400:3000,
     messages:[{role:'user', content: brainsLens() + prompt + (S.settings.about ? '\n\nAbout Jon (from his 5 Brains assessment): '+S.settings.about : '') + '\n\nDATA:\n' + JSON.stringify(payload)}] };
   var limit = /opus/.test(body.model) ? 60000 : 75000; // Opus gets 60 s, then we fall back to Sonnet
@@ -1522,7 +1537,7 @@ async function callClaude(prompt, payload){
   catch(err){ clearTimeout(tm);
     var slow = err && err.name==='AbortError';
     if(slow && /opus/.test(body.model) && !callClaude._fellBack){
-      callClaude._fellBack=true; var keepM=S.settings.aiModel; S.settings.aiModel='claude-sonnet-4-5';
+      callClaude._fellBack=true; var keepM=S.settings.aiModel; S.settings.aiModel=AI_DEFAULT;
       try{ var outS=await callClaude(prompt,payload); toast('Opus was too slow through your proxy, so Sonnet did this one.'); return outS; }
       finally{ S.settings.aiModel=keepM; callClaude._fellBack=false; }
     }
@@ -1532,7 +1547,7 @@ async function callClaude(prompt, payload){
     var detail=''; try{ var ej=await r.clone().json(); detail=(ej.error&&(ej.error.message||ej.error))||''; }catch(_e){}
     // the proxy may only allow some models: fall back to Sonnet once rather than failing
     if((r.status===400||r.status===403||r.status===404) && /opus/.test(body.model) && !callClaude._fellBack){
-      callClaude._fellBack=true; var keep=S.settings.aiModel; S.settings.aiModel='claude-sonnet-4-5';
+      callClaude._fellBack=true; var keep=S.settings.aiModel; S.settings.aiModel=AI_DEFAULT;
       try{ var out=await callClaude(prompt,payload); toast('Opus was refused by your proxy, so Sonnet was used. Check Settings.'); return out; }
       finally{ S.settings.aiModel=keep; callClaude._fellBack=false; }
     }
