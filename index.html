@@ -381,6 +381,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <div class="lbl"><span>Did the goalposts move up during the day?</span></div>
     <div class="yn" data-yn="goal_moved"><button data-v="1">Yes, they moved</button><button data-v="0">No, held steady</button></div>
     <div class="lbl"><span>Hit this morning's "one thing"?</span></div>
+    <p class="small" id="htNote" style="margin:-2px 0 8px;padding:6px 10px;border-left:3px solid var(--warm);opacity:.9"></p>
     <div class="yn" data-yn="hit_target"><button data-v="1">Yes</button><button data-v="0">No</button></div>
     <div class="lbl"><span>Win of the day</span><button class="btn sm dict" data-dict="tWin">Talk</button></div>
     <textarea id="tWin" data-t="win" class="grow" rows="2" placeholder="What went well"></textarea>
@@ -567,7 +568,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.20.4';
+var APP_VERSION = '1.20.5';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -987,7 +988,9 @@ function buildScales(){
   });
 }
 
-function renderToday(){
+function renderOneThing(){ var el=$('#htNote'); if(!el) return; var t=((S.days[todayKey()]||{}).intention||'').trim();
+  el.innerHTML=t?'This morning you said: <b>'+esc(t)+'</b>':'<span class="muted">You didn\'t set one this morning.</span>'; }
+function renderToday(){ renderOneThing();
   var k=todayKey(), d=day(k), ph=S.phoenix[k];
   // scales
   $$('#v-today .scale').forEach(function(el){ var v=d[el.dataset.k]; $$('button',el).forEach(function(b){ b.classList.toggle('on', +b.dataset.v===v); }); });
