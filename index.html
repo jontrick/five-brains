@@ -567,7 +567,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.20.3';
+var APP_VERSION = '1.20.4';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -737,6 +737,16 @@ function uuid(){ return (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxx
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 
 function day(k){ k=k||todayKey(); if(!S.days[k]) S.days[k]={checks:{}}; if(!S.days[k].checks) S.days[k].checks={}; return S.days[k]; }
+// A newer cloud copy of a day replaces this phone's copy, but never drops a meal, walk or breathing set that only this
+// phone has: those are added back and pushed up again. (v1.20.4: a stale copy could wipe a logged meal.)
+function mergeLogLists(localLog, d){
+  if(!localLog) return false; d.log=d.log||{}; var added=false;
+  ['snack','walk','breath'].forEach(function(f){ var L=localLog[f]; if(!Array.isArray(L)||!L.length) return;
+    var R=Array.isArray(d.log[f])?d.log[f]:(d.log[f]=[]), have={};
+    R.forEach(function(x){ have[typeof x==='string'?x:x&&x.at]=1; });
+    L.forEach(function(x){ var key=typeof x==='string'?x:x&&x.at; if(key && !have[key]){ R.push(x); added=true; } });
+    R.sort(function(a,b){ return (typeof a==='string'?a:a.at)<(typeof b==='string'?b:b.at)?-1:1; }); });
+  return added; }
 function touchDay(k){ k=k||todayKey(); var d=day(k); d.updated_at=new Date().toISOString(); d.perfect_day = isPerfect(k); S.dirty.days[k]=1; save(); queueSync(); }
 
 // ───────────────────────── habit logic ─────────────────────────
@@ -1172,10 +1182,10 @@ function openMeals(){
   $('#shClose').onclick=function(){ MEAL_EDIT=null; closeSheet(); renderAll(); };
   $$('#sheetBody [data-mk]').forEach(function(g){ $$('.chip',g).forEach(function(c){ c.onclick=function(){ MEAL[g.dataset.mk]=c.textContent; $$('.chip',g).forEach(function(z){z.classList.toggle('on',z===c);}); }; }); });
   $('#mPhoto').onclick=function(){ pickPhoto(function(b){ MEAL.photo=b; var pv=$('#mPrev'); pv.innerHTML='<img src="'+URL.createObjectURL(b)+'" alt="">'; pv.classList.add('has'); }); };
-  $('#mLog').onclick=function(){ if(!MEAL.loc){ toast('Where did you have it?'); return; }
+  $('#mLog').onclick=function(){ // a place is optional: never refuse to save a meal (add the place later with Edit)
     var at=new Date().toISOString(), m={src:'manual', at:at};
     rlog(k).snack.push({at:at, kind:MEAL.kind, loc:MEAL.loc, what:$('#mWhat').value.trim()||null, photo:!!MEAL.photo});
-    var done=function(){ touchDay(k); toast(MEAL.kind+' logged · '+MEAL.loc); MEAL={kind:'Meal',loc:null,photo:null}; openMeals(); renderToday(); renderHeader(); };
+    var done=function(){ touchDay(k); toast(MEAL.kind+' logged'+(MEAL.loc?' · '+MEAL.loc:' · add the place with Edit')); MEAL={kind:'Meal',loc:null,photo:null}; openMeals(); renderToday(); renderHeader(); };
     if(MEAL.photo) idbPut(mealKey(k,m),MEAL.photo).then(done,function(){ toast('Saved, but the photo could not be stored'); done(); }); else done(); };
   $$('#sheetBody [data-mi]').forEach(function(g){ var m=ms[+g.dataset.mi]; $$('.chip',g).forEach(function(c){ c.onclick=function(){ setMealLoc(k,m,c.textContent); $$('.chip',g).forEach(function(z){z.classList.toggle('on',z===c);}); }; }); });
   $$('#sheetBody [data-mn]').forEach(function(inp){ inp.onchange=function(){ var m=ms[+inp.dataset.mn]; setMealLoc(k,m,m.loc,inp.value.trim()||null); }; });
@@ -2201,7 +2211,8 @@ async function fullSync(loud){
     if(res[4].error){ S.feedErr=String(res[4].error.message||res[4].error.code||'error'); console.warn('feed_events',res[4].error); } else S.feedErr=null;
     if(res[0].data){ res[0].data.forEach(function(r){ S.phoenix[r.date]=r; }); }
     else if(res[0].error) console.warn('accountability_day',res[0].error);
-    if(res[1].data) res[1].data.forEach(function(r){ var l=S.days[r.date]; if(!l || !l.updated_at || (r.updated_at && r.updated_at>l.updated_at && !S.dirty.days[r.date])){ var d={checks:r.checks||{}}; DAY_COLS.forEach(function(c){ if(c!=='checks') d[c]=r[c]; }); S.days[r.date]=d; } });
+    if(res[1].data) res[1].data.forEach(function(r){ var l=S.days[r.date]; if(!l || !l.updated_at || (r.updated_at && r.updated_at>l.updated_at && !S.dirty.days[r.date])){ var d={checks:r.checks||{}}; DAY_COLS.forEach(function(c){ if(c!=='checks') d[c]=r[c]; });
+      if(l && mergeLogLists(l.log, d)){ S.dirty.days[r.date]=1; } S.days[r.date]=d; } });
     if(res[2].data) res[2].data.forEach(function(r){ var l=S.water[r.date]; if(!S.dirty.water[r.date] && (!l || !l.updated_at || r.updated_at>l.updated_at)) S.water[r.date]={ml:+r.water_ml||0,log:(l&&l.log)||[],updated_at:r.updated_at,source:r.source}; });
     if(res[3].data){ var byId={}; S.entries.forEach(function(e){byId[e.id]=e;});
       res[3].data.forEach(function(r){ var l=byId[r.id]; if(!l){ S.entries.push({id:r.id,date:r.date,kind:r.kind,transcript:r.transcript,analysis:r.analysis,created_at:r.created_at,updated_at:r.updated_at}); } else if(!l._dirty && r.updated_at>l.updated_at){ l.transcript=r.transcript; l.analysis=r.analysis; l.updated_at=r.updated_at; } });
