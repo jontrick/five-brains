@@ -88,6 +88,9 @@ nav.tabs button svg{width:24px;height:24px}
 nav.tabs button.on{color:var(--acc)}
 .view{display:none}.view.on{display:block}
 /* recorder */
+.rpbox{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.rpq{font-size:16px;font-weight:650;line-height:1.35;margin:6px 0 8px}
+.rpth{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}.rpth .chip{flex:none}
 .rec{position:fixed;inset:0;background:var(--bg);z-index:40;display:none;flex-direction:column;padding:calc(var(--sa-t) + 12px) 16px calc(var(--sa-b) + 16px)}
 .rec.on{display:flex}
 .rec .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card2);border-radius:12px;padding:4px;border:1px solid var(--line)}
@@ -526,7 +529,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <button class="btn sm" style="flex:none" id="recClose">✕</button>
     <div class="seg" id="recSeg"><button data-m="feelings"><i data-ic="heart" class="sm mut"></i> Feelings &amp; thoughts</button><button data-m="ideas"><i data-ic="bulb" class="sm mut"></i> Ideas</button></div>
   </div>
-  <div class="hint" id="recPrompt"></div>
+  <div id="recPrompt"></div>
   <textarea id="recTx" placeholder="Tap the mic and talk, or type, or use your keyboard's mic."></textarea>
   <button class="mic" id="micBtn" aria-label="Record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
   <div class="hint" id="recHint"></div>
@@ -568,7 +571,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.20.6';
+var APP_VERSION = '1.21.0';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1381,8 +1384,47 @@ var PROMPTS={
   feelings:['How are you actually feeling right now — and where do you feel it?','What\'s taking up the most headspace today?','What happened today that you\'re still carrying?','What would you tell a mate who felt like you do?'],
   ideas:['What\'s the idea, in one breath?','Who is it for, and what problem does it kill?','What would the smallest test look like this week?','Why now — what\'s changed?']
 };
-function openRec(mode){ REC.mode=mode||'feelings'; $('#recTx').value=''; setRecMode(REC.mode); $('#rec').classList.add('on'); $('#recHint').textContent = SR_OK?'Tap the mic to start talking':'Live transcription isn\'t available in this mode — tap the text box and use your keyboard\'s mic.'; }
-function setRecMode(m){ REC.mode=m; $$('#recSeg button').forEach(function(b){b.classList.toggle('on',b.dataset.m===m);}); var p=PROMPTS[m]; $('#recPrompt').textContent='Prompt: '+p[Math.floor(Math.random()*p.length)]; }
+function openRec(mode){ RP.open=false; RP.q=null; RP.theme='From my day'; REC.mode=mode||'feelings'; $('#recTx').value=''; setRecMode(REC.mode); $('#rec').classList.add('on'); $('#recHint').textContent = SR_OK?'Tap the mic to start talking':'Live transcription isn\'t available in this mode — tap the text box and use your keyboard\'s mic.'; }
+// Journal prompts: freestyle by default; "Give me a prompt" opens themes and a question to talk to.
+// The chosen prompt is saved at the top of the entry so the reflection knows what you were answering.
+var JTHEMES={
+  'From my day':null,
+  'Energy':['What gave you energy today, and what took it?','When did you feel most switched on today? What was going on?','Where are you running on fumes right now?','If you had 20% left in the tank tonight, where did the other 80% go?','What drained you that nobody else would have noticed?'],
+  'Work':['What\'s the one thing at work you keep circling back to?','What did you avoid today, and why?','Where did you have to hold back what you really thought?','What would make tomorrow at work easier by 10%?','Which conversation today needs a follow-up?'],
+  'People':['Who did you enjoy being around today?','Who took more out of you than you expected?','Was there a moment you said yes when you meant no?','Who should you thank, and for what?','What did someone say today that stuck with you?'],
+  'Body':['How does your body feel right now, head to toe?','Where are you holding tension at the moment?','How did food, water and sleep shape today?','What did your training tell you about how you\'re going?','What is your body asking for that you\'ve been ignoring?'],
+  'Worries':['What\'s sitting at the back of your mind right now?','What\'s the worst case, and how likely is it really?','What part of this is in your control?','What would you tell a mate who had this worry?','What\'s one small step that would take the edge off?'],
+  'Wins':['What went right today, even something small?','What are you proud of this week?','What did you handle better than you would have a year ago?','Where did you make progress that nobody saw?','What\'s a win you haven\'t given yourself credit for?'],
+  'Tomorrow':['What would make tomorrow a good day?','What\'s the one thing that matters most tomorrow?','What can you drop or delegate tomorrow?','What do you want to protect time for tomorrow?','How do you want to feel at 5 pm tomorrow?'],
+  'Grateful':['What are three things you\'re grateful for today?','Who made your day better, and how?','What do you have now that you once wished for?','What small moment today was actually good?'],
+  '5 Brains':['Red: where did you need to take charge today, and how did it feel?','Orange: where did you push for something new or a better way?','Yellow: what didn\'t add up today, and what facts do you still need?','Blue: what did you finish, and what\'s still half done?','Pink: who did you look after today, and who looked after you?','Which brain ran the show today, and which one was quiet?','Where did you mask how you really felt today?']
+};
+function dayPrompts(){ var k=todayKey(), d=S.days[k]||{}, out=[], h=bris(new Date()).getUTCHours();
+  var pul=S.entries.filter(function(e){ return e.kind==='pulse'&&e.date===k&&!e._deleted&&e.analysis&&e.analysis.energy; });
+  if(pul.length){ var lo=pul.slice().sort(function(a,b){ return a.analysis.energy-b.analysis.energy; })[0], hi=pul.slice().sort(function(a,b){ return b.analysis.energy-a.analysis.energy; })[0];
+    out.push('Your energy dipped to '+lo.analysis.energy+'/5 at '+hhmm(lo.created_at)+(lo.analysis.context?' ('+lo.analysis.context+')':'')+'. What was going on?');
+    if(hi!==lo&&hi.analysis.energy>lo.analysis.energy) out.push('Your energy was highest at '+hhmm(hi.created_at)+(hi.analysis.context?' ('+hi.analysis.context+')':'')+'. What made that work?');
+    var rv=pul.filter(function(e){ return e.analysis.revs>=4; })[0]; if(rv) out.push('You were running high revs at '+hhmm(rv.created_at)+'. What was underneath that?'); }
+  if(d.intention) out.push(h<14?'Your one thing today is "'+d.intention+'". What might get in the way?':'Your one thing was "'+d.intention+'". How did it go, and what helped or got in the way?');
+  if(d.sleep_hours && d.sleep_hours<6.5) out.push('You slept '+d.sleep_hours+' h. How is that showing up in your day?');
+  if(d.goal_moved) out.push('Your goalposts moved today. What changed, and did you choose it?');
+  if(!out.length) out.push(h<12?'What\'s on your mind as the day starts?':h<17?'How is today actually going so far?':'Looking back over today, what stands out?');
+  return out; }
+var RP={open:false, theme:'From my day', q:null, i:0};
+function rpList(){ return RP.theme==='From my day'?dayPrompts():JTHEMES[RP.theme]; }
+function renderRecPrompt(){ var box=$('#recPrompt');
+  if(REC.mode!=='feelings'){ var p=PROMPTS.ideas; box.innerHTML='<div class="hint">Prompt: '+esc(p[Math.floor(Math.random()*p.length)])+'</div>'; return; }
+  if(!RP.open){ box.innerHTML='<div class="row" style="margin-bottom:10px;align-items:center"><span class="small muted" style="flex:1">'+(RP.q?'Answering: <b>'+esc(RP.q)+'</b>':'Freestyle: just talk or type.')+'</span><button class="btn sm" style="flex:none" id="rpGo">'+(RP.q?'Change':'Give me a prompt')+'</button>'+(RP.q?'<button class="btn sm" style="flex:none" id="rpX">✕</button>':'')+'</div>';
+    $('#rpGo').onclick=function(){ RP.open=true; RP.i=0; renderRecPrompt(); }; var x=$('#rpX'); if(x) x.onclick=function(){ RP.q=null; renderRecPrompt(); }; return; }
+  var L=rpList(), q=L[RP.i%L.length];
+  box.innerHTML='<div class="rpbox"><div class="rpth">'+Object.keys(JTHEMES).map(function(t){ return '<span class="chip'+(t===RP.theme?' on':'')+'" data-th="'+esc(t)+'">'+esc(t)+'</span>'; }).join('')+'</div>'+
+    '<div class="rpq">'+esc(q)+'</div><div class="row"><button class="btn sm" id="rpAgain">Another</button><button class="btn sm pri" id="rpUse">Use this</button><button class="btn sm" style="flex:none" id="rpFree">Freestyle</button></div></div>';
+  $$('#recPrompt [data-th]').forEach(function(c){ c.onclick=function(){ RP.theme=c.dataset.th; RP.i=Math.floor(Math.random()*rpList().length); renderRecPrompt(); }; });
+  $('#rpAgain').onclick=function(){ RP.i++; renderRecPrompt(); };
+  $('#rpUse').onclick=function(){ RP.q=q; RP.open=false; renderRecPrompt(); $('#recTx').focus(); };
+  $('#rpFree').onclick=function(){ RP.q=null; RP.open=false; renderRecPrompt(); };
+}
+function setRecMode(m){ REC.mode=m; $$('#recSeg button').forEach(function(b){b.classList.toggle('on',b.dataset.m===m);}); renderRecPrompt(); }
 function closeRec(){ stopMic(); $('#rec').classList.remove('on'); }
 var SRC = window.SpeechRecognition || window.webkitSpeechRecognition; var SR_OK = !!SRC;
 var DICT={on:false,sr:null,btn:null,want:false,field:null};
@@ -1444,6 +1486,7 @@ function bindRec(){
 function saveEntry(reflect){
   stopMic(); var tx=$('#recTx').value.trim(); if(tx.length<3){ toast('Nothing to save yet'); return; }
   var now=new Date().toISOString();
+  if(REC.mode==='feelings' && RP.q) tx='Prompt: '+RP.q+'\n\n'+tx;
   var e={id:uuid(), date:todayKey(), kind:REC.mode, transcript:tx, analysis:null, created_at:now, updated_at:now, _dirty:true};
   S.entries.unshift(e); touchDay(); closeRec(); renderAll(); toast('Saved');
   if(reflect){ e._want=true; reflectEntry(e.id); }
@@ -2242,7 +2285,7 @@ function saveDrafts(){ try{
   var recOn=$('#rec').classList.contains('on'), rt=$('#recTx').value;
   var pulOn=!!(PUL&&(PUL.e||PUL.r||(PUL.ctx&&PUL.ctx.length)));
   if(!Object.keys(f).length && !(recOn&&rt.trim()) && !pulOn){ localStorage.removeItem('fb_drafts'); return; }
-  localStorage.setItem('fb_drafts', JSON.stringify({day:todayKey(), at:Date.now(), f:f, pul:pulOn?{e:PUL.e,r:PUL.r,ctx:PUL.ctx,extra:PUL.extra||[]}:null, rec:recOn&&rt.trim()?{mode:REC.mode,tx:rt}:null}));
+  localStorage.setItem('fb_drafts', JSON.stringify({day:todayKey(), at:Date.now(), f:f, pul:pulOn?{e:PUL.e,r:PUL.r,ctx:PUL.ctx,extra:PUL.extra||[]}:null, rec:recOn&&rt.trim()?{mode:REC.mode,tx:rt,q:RP.q||null}:null}));
 }catch(e){} }
 function restoreDrafts(){ try{
   var D=JSON.parse(localStorage.getItem('fb_drafts')||'null'); if(!D||D.day!==todayKey()||Date.now()-D.at>12*3600e3) return;
@@ -2250,7 +2293,7 @@ function restoreDrafts(){ try{
   if(D.pul){ PUL.e=D.pul.e; PUL.r=D.pul.r; PUL.ctx=D.pul.ctx||[]; PUL.extra=D.pul.extra||[]; got=true; }
   Object.keys(D.f||{}).forEach(function(id){ var el=document.getElementById(id); if(el&&!el.value.trim()){ el.value=D.f[id]; autoGrow&&autoGrow(el); got=true; } });
   if(D.pul||(D.f&&D.f.pNote)){ FOLD.pulse=false; renderPulse(); applyFolds(); }
-  if(D.rec){ openRec(D.rec.mode); $('#recTx').value=D.rec.tx; got=true; }
+  if(D.rec){ openRec(D.rec.mode); RP.q=D.rec.q||null; renderRecPrompt(); $('#recTx').value=D.rec.tx; got=true; }
   if(got) toast('Picked up where you left off');
 }catch(e){} }
 restoreDrafts();
