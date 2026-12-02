@@ -567,7 +567,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.20.1';
+var APP_VERSION = '1.20.2';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1152,13 +1152,15 @@ function openMeals(){
      '<div class="lbl"><span>What / note (optional)</span></div><textarea id="mWhat" class="grow" rows="2" placeholder="e.g. chicken & rice at my desk"></textarea>'+
      '<div class="row" style="margin-top:8px"><button class="btn sm" style="flex:none" id="mPhoto">'+ic('camera','sm mut')+' Photo</button><div class="mthumb" id="mPrev"></div><button class="btn pri" id="mLog">Log it</button></div></div>';
   if(S.feedErr) h+='<p class="small muted" style="margin:4px 2px">Phoenix meal ticks aren\'t coming through yet (the shared meals table isn\'t set up). Logging here works in the meantime.</p>';
-  h+='<div class="lbl"><span>Today</span><span class="small muted">'+ms.length+' logged</span></div>';
+  h+='<div class="lbl"><span>Today, newest first</span><span class="small muted">'+ms.length+' logged</span></div>';
+  var order=ms.map(function(_m,i){ return i; }).reverse();
   if(!ms.length) h+='<p class="small muted" style="margin:4px 2px">Nothing yet. Meals you tick in Phoenix appear here with the time you ticked them.</p>';
-  ms.forEach(function(m,i){
-    h+='<div class="card" style="margin:8px 0;padding:12px"><div class="row" style="margin-bottom:6px"><b>'+esc(m.name)+'</b><span class="small muted" style="text-align:right">'+(m.at?hhmm(m.at):'–')+(m.src==='phoenix'?' · Phoenix tick':' · logged here')+'</span></div>'+
+  order.forEach(function(i,pos){ var m=ms[i];
+    h+='<div class="card" style="margin:8px 0;padding:12px'+(pos===0?';border-color:var(--warm)':'')+'"><div class="row" style="margin-bottom:6px"><b>'+esc(m.name)+(pos===0?' <span class="tag">latest</span>':'')+'</b><span class="small muted" style="text-align:right">'+(m.at?hhmm(m.at):'–')+(m.src==='phoenix'?' · Phoenix tick':' · logged here')+'</span></div>'+
       '<div class="chips pick" data-mi="'+i+'">'+LOCS.map(function(l){return '<span class="chip'+(m.loc===l?' on':'')+'">'+esc(l)+'</span>';}).join('')+'</div>'+
       '<textarea data-mn="'+i+'" class="grow" rows="2" placeholder="Note (optional), e.g. ate at desk, rushed" style="margin-top:8px">'+esc(m.note||'')+'</textarea>'+
-      '<div class="row" style="margin-top:8px"><div class="mthumb" data-mt="'+i+'"></div><button class="btn sm" style="flex:none" data-mp="'+i+'">'+ic('camera','sm mut')+' Photo</button></div></div>';
+      '<div class="row" style="margin-top:8px"><div class="mthumb" data-mt="'+i+'"></div><button class="btn sm" style="flex:none" data-mp="'+i+'">'+ic('camera','sm mut')+' Photo</button>'+
+      (ms.length>1?'<button class="btn sm" style="flex:none" data-mv="'+i+'">Move to…</button>':'')+'</div><div data-mvbox="'+i+'"></div></div>';
   });
   $('#sheetBody').innerHTML=h; SHEET_ID=null; $('#sheet').classList.add('on'); setTimeout(growAll,0);
   $('#shClose').onclick=function(){ closeSheet(); renderAll(); };
@@ -1172,11 +1174,24 @@ function openMeals(){
   $$('#sheetBody [data-mi]').forEach(function(g){ var m=ms[+g.dataset.mi]; $$('.chip',g).forEach(function(c){ c.onclick=function(){ setMealLoc(k,m,c.textContent); $$('.chip',g).forEach(function(z){z.classList.toggle('on',z===c);}); }; }); });
   $$('#sheetBody [data-mn]').forEach(function(inp){ inp.onchange=function(){ var m=ms[+inp.dataset.mn]; setMealLoc(k,m,m.loc,inp.value.trim()||null); }; });
   $$('#sheetBody [data-mt]').forEach(function(el){ showThumb(el, mealKey(k, ms[+el.dataset.mt])); });
+  $$('#sheetBody [data-mv]').forEach(function(b){ b.onclick=function(){ var i=+b.dataset.mv, box=$('#sheetBody [data-mvbox="'+i+'"]');
+    if(box.innerHTML){ box.innerHTML=''; return; }
+    box.innerHTML='<p class="small muted" style="margin:8px 0 4px">Move this card\'s place, note and photo to:</p><div class="chips pick">'+ms.map(function(o,j){ return j===i?'':'<span class="chip" data-to="'+j+'">'+esc(o.name)+' '+(o.at?hhmm(o.at):'')+'</span>'; }).join('')+'</div>';
+    $$('[data-to]',box).forEach(function(c){ c.onclick=function(){ moveMealData(k, ms[i], ms[+c.dataset.to]).then(function(){ toast('Moved to '+ms[+c.dataset.to].name); openMeals(); renderAll(); }); }; }); }; });
   $$('#sheetBody [data-mp]').forEach(function(b){ b.onclick=function(){ var m=ms[+b.dataset.mp]; pickPhoto(function(blob){ idbPut(mealKey(k,m),blob).then(function(){ toast('Photo saved'); openMeals(); }); }); }; });
+}
+// Move a meal's place, note and photo onto another meal (for when they went on the wrong card).
+function moveMealData(k, from, to){
+  setMealLoc(k, to, from.loc||to.loc||null, from.note||to.note||null);
+  setMealLoc(k, from, null, null);
+  var fk=mealKey(k,from), tk=mealKey(k,to);
+  return idbGet(fk).then(function(b){ if(!b) return; return idbPut(tk,b).then(function(){ return idbDel(fk); }).then(function(){
+    if(to.src==='manual'){ var x=rlog(k).snack[to.idx]; if(x&&typeof x==='object') x.photo=true; }
+    if(from.src==='manual'){ var y=rlog(k).snack[from.idx]; if(y&&typeof y==='object') y.photo=false; } touchDay(k); }); });
 }
 function renderMealAsk(){
   var box=$('#mealAsk'); if(!box) return; var k=todayKey();
-  var m=mealsOn(k).filter(function(x){return x.src==='phoenix' && !x.loc;})[0];
+  var m=mealsOn(k).filter(function(x){return x.src==='phoenix' && !x.loc;}).pop(); // the latest one: the meal you've just eaten
   if(!m){ box.innerHTML=''; return; }
   box.innerHTML='<div class="callout" style="margin:10px 0 0"><b>'+esc(m.name)+'</b> ticked in Phoenix'+(m.at?' at '+hhmm(m.at):'')+'. Where were you?<div class="chips pick" style="margin-top:8px">'+LOCS.map(function(l){return '<span class="chip">'+esc(l)+'</span>';}).join('')+'</div></div>';
   $$('#mealAsk .chip').forEach(function(c){ c.onclick=function(){ setMealLoc(k,m,c.textContent); toast(m.name+' · '+c.textContent); }; });
