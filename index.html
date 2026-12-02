@@ -568,7 +568,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.20.5';
+var APP_VERSION = '1.20.6';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1568,7 +1568,7 @@ async function callClaude(prompt, payload){
   }
 }
 async function callClaude1(prompt, payload){
-  var body = { model:S.settings.aiModel, max_tokens:/opus/.test(S.settings.aiModel)?1400:3000,
+  var body = { model:S.settings.aiModel, max_tokens:/opus/.test(S.settings.aiModel)?1400:8000,
     messages:[{role:'user', content: brainsLens() + prompt + (S.settings.about ? '\n\nAbout Jon (from his 5 Brains assessment): '+S.settings.about : '') + '\n\nDATA:\n' + JSON.stringify(payload)}] };
   var limit = /opus/.test(body.model) ? 60000 : 75000; // Opus gets 60 s, then we fall back to Sonnet
   var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function(){ ctl.abort(); }, limit) : null;
@@ -1595,8 +1595,10 @@ async function callClaude1(prompt, payload){
   }
   var j; try{ j = await r.json(); }catch(_e){ throw new Error('The proxy sent back something that is not JSON'); }
   if(j && j.error) throw new Error('Proxy error: '+String(j.error.message||j.error).slice(0,140));
-  var t=(j.content&&j.content[0]&&j.content[0].text)||'';
-  var i0=t.indexOf('{'); if(i0<0) throw new Error(t ? 'Reply had no structured result: '+t.slice(0,80) : 'Empty reply from the proxy (model '+body.model+')');
+  // Newer models can return several content blocks (e.g. thinking first, then text): read every text block, not just the first.
+  var blocks=Array.isArray(j&&j.content)?j.content:[];
+  var t=blocks.filter(function(b){ return b&&b.type==='text'&&b.text; }).map(function(b){ return b.text; }).join('\n');
+  var i0=t.indexOf('{'); if(i0<0) throw new Error(t ? 'Reply had no structured result: '+t.slice(0,80) : 'Empty reply ('+body.model+', stop: '+((j&&j.stop_reason)||'?')+', blocks: '+(blocks.map(function(b){return b&&b.type;}).join('+')||'none')+')');
   var m=t.match(/\{[\s\S]*\}/);
   if(m){ try{ return JSON.parse(m[0]); }catch(_e){} }
   // reply cut short (length limit): keep every complete field that did arrive
