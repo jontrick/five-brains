@@ -208,6 +208,8 @@ table.tod th{color:var(--mut);font-weight:500}
 .skin-sw .nm{font-size:10px;text-transform:uppercase;letter-spacing:.06em;padding:4px 2px;text-align:center;color:var(--mut)}
 .walkov{position:fixed;inset:0;z-index:46;background:var(--bg);display:none;flex-direction:column}
 .walkov.on{display:flex}
+.walkpill{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sa-b) + 78px);z-index:30;display:none;align-items:center;gap:10px;background:var(--card);border:1px solid var(--acc);border-radius:999px;padding:8px 8px 8px 14px;box-shadow:0 4px 16px rgba(0,0,0,.35);font-size:14px;white-space:nowrap}
+.walkpill.on{display:flex}
 #walkMap{flex:1;min-height:260px;background:var(--card2)}
 .wpanel{padding:16px 16px calc(var(--sa-b) + 16px);background:var(--card);border-top:1px solid var(--line)}
 .wtime{font-size:56px;font-weight:300;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
@@ -545,6 +547,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <div id="bCnt" style="font-size:14px;opacity:.8">4 in · 6 out · 4 rounds</div>
 <p class="bdesc">Breathe <b>in through your nose for 4 seconds</b>, filling your belly first. Then breathe <b>out slowly through your mouth for 6 seconds</b>, like fogging a mirror. Four rounds, about 40 seconds. The longer out-breath is what settles you.</p>
 <button class="btn" id="bStop">Stop</button></div>
+<div class="walkpill" id="walkPill"><span id="wpTxt">Walk</span><button class="btn sm pri" style="flex:none" id="wpBack">Back to walk</button></div>
 <div class="walkov" id="walkov">
   <div id="walkMap"></div>
   <div class="wpanel">
@@ -553,6 +556,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <div class="small muted" style="text-align:center" id="wGoal">Target 7:00</div>
     <div class="wstats"><div><b id="wKm">0.00</b>km</div><div><b id="wPace">–</b>min/km</div><div><b id="wGps">…</b>GPS</div></div>
     <div class="row"><button class="btn" id="wCancel" style="flex:.7">Cancel</button><button class="btn" id="wPause">Pause</button><button class="btn pri" id="wFinish">Finish</button></div>
+    <button class="btn full" id="wHide" style="margin-top:8px">Pause and do other things</button>
     <p class="small muted" style="text-align:center;margin:10px 0 0">Keep 5 Brains open on screen while you walk. iPhone pauses GPS for web apps when the screen locks.</p>
   </div>
 </div>
@@ -571,7 +575,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.21.0';
+var APP_VERSION = '1.21.1';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1247,7 +1251,7 @@ function openWalks(){
   h+='<button class="btn sm" id="wQuick" style="margin-top:12px">Log a walk without the timer</button>';
   $('#sheetBody').innerHTML=h; SHEET_ID=null; $('#sheet').classList.add('on');
   $('#shClose').onclick=function(){ closeSheet(); renderAll(); };
-  $('#wStart').onclick=function(){ closeSheet(); startWalk(); };
+  $('#wStart').onclick=function(){ closeSheet(); if(WK.on){ showWalk(); return; } startWalk(); };
   $('#wQuick').onclick=function(){ L.push({at:new Date().toISOString(), secs:420, km:null, manual:true}); touchDay(k); openWalks(); renderToday(); renderHeader(); toast('Walk logged'); };
   $$('#sheetBody [data-wdel]').forEach(function(b){ b.onclick=async function(){ if(await ask('Remove this walk?','Remove')){ L.splice(+b.dataset.wdel,1); touchDay(k); openWalks(); renderToday(); renderHeader(); } }; });
 }
@@ -1256,15 +1260,17 @@ function loadLeaflet(){ return new Promise(function(res){ if(window.L&&window.L.
   var c=document.createElement('link'); c.rel='stylesheet'; c.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css'; document.head.appendChild(c);
   var sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js'; sc.onload=function(){res(true);}; sc.onerror=function(){res(false);}; document.head.appendChild(sc); }); }
 function hav(a,b){ var R=6371,dLat=(b[0]-a[0])*Math.PI/180,dLon=(b[1]-a[1])*Math.PI/180; var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2); return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x)); }
-async function startWalk(){
-  WK={on:true, paused:false, start:Date.now(), pausedMs:0, pauseAt:null, coords:[], km:0, map:null, path:null, mk:null, watch:null, iv:null, lock:null, at:new Date().toISOString()};
-  $('#walkov').classList.add('on'); $('#wPause').textContent='Pause'; $('#wGps').textContent='…'; $('#wKm').textContent='0.00'; $('#wPace').textContent='–';
+async function startWalk(prev, hidden){
+  WK={on:true, paused:false, start:Date.now(), pausedMs:0, pauseAt:null, coords:[], km:0, map:null, path:null, mk:null, watch:null, iv:null, lock:null, at:new Date().toISOString(), hidden:false};
+  if(prev){ ['paused','start','pausedMs','pauseAt','coords','km','at'].forEach(function(f){ if(prev[f]!=null) WK[f]=prev[f]; }); }
+  WK.hidden=!!hidden; $('#walkov').classList.toggle('on',!hidden); $('#walkPill').classList.toggle('on',!!hidden);
+  $('#wPause').textContent=WK.paused?'Resume':'Pause'; $('#wGps').textContent='…'; $('#wKm').textContent=WK.km.toFixed(2); $('#wPace').textContent='–';
   try{ if(navigator.wakeLock) WK.lock=await navigator.wakeLock.request('screen'); }catch(e){}
   var ok=await loadLeaflet();
   if(ok && WK.on){ WK.map=L.map('walkMap',{zoomControl:false,attributionControl:false}).setView([-27.47,153.02],16);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(WK.map);
     var acc=getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#7cc4b8';
-    WK.path=L.polyline([],{color:acc,weight:5,opacity:.9}).addTo(WK.map); setTimeout(function(){ WK.map&&WK.map.invalidateSize(); },200); }
+    WK.path=L.polyline(WK.coords,{color:acc,weight:5,opacity:.9}).addTo(WK.map); if(WK.coords.length) WK.map.setView(WK.coords[WK.coords.length-1],16); setTimeout(function(){ WK.map&&WK.map.invalidateSize(); },200); }
   else $('#walkMap').innerHTML='<div style="display:grid;place-items:center;height:100%;color:var(--mut);font-size:13px">Map unavailable offline. Timer still runs.</div>';
   if(navigator.geolocation){
     WK.watch=navigator.geolocation.watchPosition(function(pos){
@@ -1283,14 +1289,23 @@ async function startWalk(){
   WK.iv=setInterval(walkTick,1000); walkTick();
 }
 function walkElapsed(){ return (Date.now()-WK.start-WK.pausedMs-(WK.paused?Date.now()-WK.pauseAt:0))/1000; }
-function walkTick(){ if(!WK.on) return; var s=walkElapsed();
+// The walk is saved every second, so hiding it, a reload or iOS closing the app never loses it.
+function saveWalk(){ try{ localStorage.setItem('fb_walk',JSON.stringify({paused:WK.paused,start:WK.start,pausedMs:WK.pausedMs,pauseAt:WK.pauseAt,coords:WK.coords,km:WK.km,at:WK.at,day:todayKey(),saved:Date.now()})); }catch(e){} }
+function hideWalk(){ if(!WK.paused){ WK.paused=true; WK.pauseAt=Date.now(); $('#wPause').textContent='Resume'; } WK.hidden=true; $('#walkov').classList.remove('on'); $('#walkPill').classList.add('on'); walkTick(); }
+function showWalk(){ WK.hidden=false; $('#walkPill').classList.remove('on'); $('#walkov').classList.add('on'); setTimeout(function(){ WK.map&&WK.map.invalidateSize(); },150); walkTick(); }
+function restoreWalk(){ try{ var w=JSON.parse(localStorage.getItem('fb_walk')||'null'); if(!w) return;
+  if(w.day!==todayKey() || Date.now()-w.saved>4*3600e3){ localStorage.removeItem('fb_walk'); return; }
+  if(!w.paused){ w.paused=true; w.pauseAt=w.saved; } startWalk(w,true); toast('Your walk is paused. Tap Back to walk to carry on.'); }catch(e){} }
+function walkTick(){ if(!WK.on) return; var s=walkElapsed(); saveWalk();
+  $('#wpTxt').innerHTML='Walk <b>'+fmtDur(s)+'</b>'+(WK.paused?' · paused':'');
   $('#wTime').textContent=fmtDur(s); $('#wBar').style.width=Math.min(100,s/420*100)+'%';
   $('#wGoal').textContent= s>=420 ? '7 minutes done ✓ Finish whenever you like' : 'Target 7:00 · '+fmtDur(420-s)+' to go';
   $('#wKm').textContent=WK.km.toFixed(2); $('#wPace').textContent= WK.km>0.05 ? fmtDur(s/WK.km) : '–'; }
-function endWalk(){ WK.on=false; clearInterval(WK.iv); if(WK.watch!=null&&navigator.geolocation) navigator.geolocation.clearWatch(WK.watch);
+function endWalk(){ WK.on=false; clearInterval(WK.iv); try{ localStorage.removeItem('fb_walk'); }catch(e){} $('#walkPill').classList.remove('on'); if(WK.watch!=null&&navigator.geolocation) navigator.geolocation.clearWatch(WK.watch);
   try{ WK.lock&&WK.lock.release(); }catch(e){} if(WK.map){ WK.map.remove(); } $('#walkMap').innerHTML=''; $('#walkov').classList.remove('on'); }
 function bindWalk(){
   $('#wPause').onclick=function(){ if(WK.paused){ WK.pausedMs+=Date.now()-WK.pauseAt; WK.paused=false; this.textContent='Pause'; } else { WK.paused=true; WK.pauseAt=Date.now(); this.textContent='Resume'; } walkTick(); };
+  $('#wHide').onclick=hideWalk; $('#wpBack').onclick=showWalk;
   $('#wCancel').onclick=async function(){ if(walkElapsed()<20 || await ask('Discard this walk?','Discard')){ endWalk(); } };
   $('#wFinish').onclick=async function(){ var sec=walkElapsed();
     if(sec<60 && !(await ask('That was under a minute. Log it anyway?','Log it'))) return;
@@ -2297,6 +2312,7 @@ function restoreDrafts(){ try{
   if(got) toast('Picked up where you left off');
 }catch(e){} }
 restoreDrafts();
+restoreWalk();
 setInterval(saveDrafts,1500);
 document.addEventListener('visibilitychange',function(){ if(document.hidden) saveDrafts(); });
 window.addEventListener('pagehide',saveDrafts);
@@ -2314,7 +2330,7 @@ if('serviceWorker' in navigator){
   var _swReloaded=false, _hadController=!!navigator.serviceWorker.controller;
   // Never reload in the middle of typing or talking: wait until the app goes to the background (drafts are saved first).
   var _swPending=false;
-  function _swBusy(){ var a=document.activeElement; return !!(REC.live||DICT.on||DICT.want||(a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'))||$('#rec').classList.contains('on')||$('#sheet').classList.contains('on')); }
+  function _swBusy(){ var a=document.activeElement; return !!(WK.on||REC.live||DICT.on||DICT.want||(a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'))||$('#rec').classList.contains('on')||$('#sheet').classList.contains('on')); }
   function _swReload(){ if(_swReloaded) return; _swReloaded=true; saveDrafts(); location.reload(); }
   navigator.serviceWorker.addEventListener('controllerchange',function(){ if(!_hadController||_swReloaded) return; if(_swBusy()){ _swPending=true; return; } _swReload(); });
   document.addEventListener('visibilitychange',function(){ if(document.hidden && _swPending) _swReload(); });
