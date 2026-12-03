@@ -575,7 +575,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.21.1';
+var APP_VERSION = '1.21.2';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1248,11 +1248,16 @@ function openWalks(){
     '<button class="btn pri full" id="wStart">Start 7-min walk</button>'+
     '<p class="small muted" style="margin:8px 0 12px">Timer, distance and route map. Get some horizon in view.</p>';
   if(L.length) h+='<div class="lbl"><span>Today</span></div>'+L.map(function(w,i){ return '<div class="wrow"><span>'+hhmm(tsOf(w))+'</span><span class="muted">'+walkShort(w)+'</span><button class="btn sm x" data-wdel="'+i+'">Remove</button></div>'; }).join('');
-  h+='<button class="btn sm" id="wQuick" style="margin-top:12px">Log a walk without the timer</button>';
+  h+='<div class="lbl" style="margin-top:14px"><span>Log a walk without the timer</span></div><div class="row"><label class="small muted" style="flex:1">Started<input type="time" id="wqAt" style="width:100%;margin-top:4px"></label><label class="small muted" style="flex:1">Minutes<input type="number" id="wqMin" inputmode="numeric" min="1" max="180" value="7" style="width:100%;margin-top:4px"></label></div><button class="btn sm" id="wQuick" style="margin-top:8px">Log this walk</button>';
   $('#sheetBody').innerHTML=h; SHEET_ID=null; $('#sheet').classList.add('on');
   $('#shClose').onclick=function(){ closeSheet(); renderAll(); };
   $('#wStart').onclick=function(){ closeSheet(); if(WK.on){ showWalk(); return; } startWalk(); };
-  $('#wQuick').onclick=function(){ L.push({at:new Date().toISOString(), secs:420, km:null, manual:true}); touchDay(k); openWalks(); renderToday(); renderHeader(); toast('Walk logged'); };
+  var nb=bris(new Date()); $('#wqAt').value=String(nb.getUTCHours()).padStart(2,'0')+':'+String(nb.getUTCMinutes()).padStart(2,'0');
+  $('#wQuick').onclick=function(){ var mins=Math.max(1,Math.min(180,+$('#wqMin').value||7)), hm=($('#wqAt').value||'').split(':');
+    var at=new Date(); if(hm.length===2){ at=new Date(k+'T'+hm[0].padStart(2,'0')+':'+hm[1].padStart(2,'0')+':00+10:00'); }
+    if(at>new Date()){ toast('That start time is in the future'); return; }
+    L.push({at:at.toISOString(), secs:mins*60, km:null, manual:true}); L.sort(function(a,b){ return a.at<b.at?-1:1; });
+    touchDay(k); openWalks(); renderToday(); renderHeader(); toast('Walk logged · '+mins+' min from '+hhmm(at.toISOString())); };
   $$('#sheetBody [data-wdel]').forEach(function(b){ b.onclick=async function(){ if(await ask('Remove this walk?','Remove')){ L.splice(+b.dataset.wdel,1); touchDay(k); openWalks(); renderToday(); renderHeader(); } }; });
 }
 var WK={on:false};
