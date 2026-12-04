@@ -575,7 +575,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.21.4';
+var APP_VERSION = '1.22.0';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -584,21 +584,21 @@ var LS = 'fivebrains_v1';
 
 var DEFAULT_HABITS = [
   {id:'am',      name:'Morning check-in',        auto:'am_checkin', req:true},
-  {id:'q',       name:'Today\'s question',       auto:'question',   req:true},
-  {id:'weigh',   name:'Weigh in',                auto:'weighed',    req:true},
-  {id:'diary',   name:'Reviewed tomorrow\'s diary', auto:'none',   req:true, workOnly:true},
+  {id:'q',       name:'Today\'s question',       auto:'question',   req:false},
+  {id:'weigh',   name:'Weigh in',                auto:'weighed',    req:false},
+  {id:'diary',   name:'Reviewed tomorrow\'s diary', auto:'none',   req:false, workOnly:true},
   {id:'pulse',   name:'Logged highs & lows',     auto:'pulse',      req:true, workOnly:true},
   {id:'walk',    name:'7-min walk',              auto:'walk',       req:true},
-  {id:'snack',   name:'Meals & snacks',          auto:'snack',      req:true},
-  {id:'breath',  name:'4-6 breathing',           auto:'breath',     req:true},
+  {id:'snack',   name:'Meals & snacks',          auto:'snack',      req:false},
+  {id:'breath',  name:'4-6 breathing',           auto:'breath',     req:false},
   {id:'water',   name:'Hit water target',        auto:'water',      req:true},
-  {id:'food',    name:'Ate to plan',             auto:'food',       req:true},
+  {id:'food',    name:'Ate to plan',             auto:'food',       req:false},
   {id:'train',   name:'Train (Phoenix session)', auto:'trained',    req:false},
-  {id:'journal', name:'Voice journal',           auto:'journal',    req:true},
+  {id:'journal', name:'Voice journal',           auto:'journal',    req:false},
   {id:'sun',     name:'Horizon in view / outdoors', auto:'none',    req:false},
   {id:'walktalk',name:'Walk-and-talk 1-on-1',    auto:'none',       req:false},
   {id:'read',    name:'Read 10 pages',           auto:'none',       req:false},
-  {id:'noalc',   name:'No alcohol',              auto:'none',       req:true},
+  {id:'noalc',   name:'No alcohol',              auto:'none',       req:false},
   {id:'pm',      name:'Evening check-in',        auto:'pm_checkin', req:true}
 ];
 // Skins — same set as Phoenix (bg, card, card2, line, text, text2, text3, accent, accent2, light?)
@@ -726,6 +726,9 @@ function load(){
       s.scale5=true;
     }
     if(s.settings.aiModel==='claude-opus-5-5' && !s.modelSonnet){ s.settings.aiModel=AI_DEFAULT; } s.modelSonnet=true;
+    // v1.22.0 (first system review, 5 Dec): fewer required ticks. Only these five make a full day; the rest stay as bonus
+    // ticks, still logged and still in the report. Change any of them in Settings → Daily ticks (Req / Bonus).
+    if(!s.lean5 && Array.isArray(s.habits)){ var core={am:1,pulse:1,walk:1,water:1,pm:1}; s.habits.forEach(function(h){ if(h.req && !core[h.id]) h.req=false; if(core[h.id]) h.req=true; }); s.lean5=true; }
     if(AI_MODELS.indexOf(s.settings.aiModel)<0) s.settings.aiModel=AI_DEFAULT; // v1.20.1: Sonnet 4.5 retired 30 Nov 2026 // v1.12.3: Sonnet (Opus too slow via proxy)
     (s.habits||[]).forEach(function(h){ if(h.name==='Recovery snacks') h.name='Meals & snacks'; if(!s.woSet && (h.id==='diary'||h.id==='pulse'||h.id==='walktalk')) h.workOnly=true; }); s.woSet=true;
     (s.habits||[]).forEach(function(h){ if(h.auto==='brains'){ h.id='q'; h.name='Today\'s question'; h.auto='question'; } });
@@ -1347,7 +1350,9 @@ function bindWalk(){
     var step=Math.max(1,Math.ceil(WK.coords.length/150));
     var w={at:WK.at, end:new Date().toISOString(), secs:Math.round(sec), km: WK.coords.length>1?+WK.km.toFixed(3):null, route:WK.coords.filter(function(_,i){return i%step===0;})};
     var k=todayKey(); rlog(k).walk.push(w); touchDay(k); endWalk(); renderToday(); renderHeader();
-    toast('Walk logged · '+fmtDur(w.secs)+(w.km?' · '+w.km.toFixed(2)+' km':'')); };
+    toast('Walk logged · '+fmtDur(w.secs)+(w.km?' · '+w.km.toFixed(2)+' km':''));
+    // Breathing rides on the end of the walk: one tap, no separate task to remember.
+    if(await ask('Walk logged. Do your 4-in, 6-out breathing (4 rounds) now?','Start breathing')) startBreathing(); };
 }
 function addRecovery(x){ rlog(todayKey())[x].push(new Date().toISOString()); touchDay(); renderToday(); renderHeader(); }
 var BR={on:false,t:null,iv:null};
