@@ -392,6 +392,10 @@ table.tod th{color:var(--mut);font-weight:500}
     <textarea id="tWin" data-t="win" class="grow" rows="2" placeholder="What went well"></textarea>
     <div class="lbl"><span>Grateful for</span><button class="btn sm dict" data-dict="tGrat">Talk</button></div>
     <textarea id="tGrat" data-t="gratitude" class="grow" rows="2" placeholder="One thing"></textarea>
+    <div class="lbl"><span>What was enough today?</span><button class="btn sm dict" data-dict="tEnough">Talk</button></div>
+    <textarea id="tEnough" data-tl="enough" class="grow" rows="2" placeholder="What you got done that was enough, even if the goalposts moved"></textarea>
+    <div class="lbl"><span>Tank left at the end of the day</span><span class="small muted">aim for about 20%</span></div>
+    <div class="yn" data-tank style="grid-template-columns:repeat(5,1fr)"><button data-v="0">Empty</button><button data-v="10">10%</button><button data-v="20">20%</button><button data-v="40">40%</button><button data-v="60">60%+</button></div>
     <div class="lbl" style="margin-top:16px"><span>Tonight's question</span><span class="tag" id="qTag"></span></div>
     <div id="qBody"></div>
     </div>
@@ -579,7 +583,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.22.1';
+var APP_VERSION = '1.22.2';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1028,6 +1032,9 @@ function renderToday(){ renderOneThing();
   // scales
   $$('#v-today .scale').forEach(function(el){ var v=d[el.dataset.k]; $$('button',el).forEach(function(b){ b.classList.toggle('on', +b.dataset.v===v); }); });
   $$('#v-today [data-show]').forEach(function(el){ el.textContent = scaleWord(el.dataset.show, d[el.dataset.show]); });
+  // Evening extras live in the day's log (no new database columns needed): what was enough, and tank left in %.
+  $$('#v-today [data-tl]').forEach(function(el){ if(document.activeElement!==el && !(DICT.on && DICT.btn && DICT.btn.dataset.dict===el.id)) el.value=((d.log||{})[el.dataset.tl])||''; });
+  $$('#v-today [data-tank] button').forEach(function(b){ var v=(d.log||{}).tank; b.classList.toggle('on', v!=null && String(v)===b.dataset.v); });
   $$('#v-today [data-t]').forEach(function(el){ if(document.activeElement!==el && !(DICT.on && DICT.btn && DICT.btn.dataset.dict===el.id)) el.value = d[el.dataset.t]||''; });
   setTimeout(growAll,0);
   var si=$('#slpIn'); if(document.activeElement!==si) si.value = d.sleep_hours!=null?d.sleep_hours:'';
@@ -1404,6 +1411,8 @@ function renderPhoenix(){
 function bindToday(){
   buildScales();
   $$('#v-today [data-t]').forEach(function(el){ el.addEventListener('input',function(){ day()[el.dataset.t]=el.value; touchDay(); }); });
+  $$('#v-today [data-tl]').forEach(function(el){ el.addEventListener('input',function(){ rlog(todayKey())[el.dataset.tl]=el.value; touchDay(); }); });
+  $$('#v-today [data-tank] button').forEach(function(b){ b.onclick=function(){ var L=rlog(todayKey()), v=+b.dataset.v; if(L.tank===v) delete L.tank; else L.tank=v; touchDay(); renderToday(); }; });
   $('#slpIn').addEventListener('input',function(){ var v=parseFloat(this.value); day().sleep_hours = isFinite(v)?v:null; touchDay(); $('#slpV').textContent=isFinite(v)?v+' h':'–'; renderHabitsOnly(); });
   $$('[data-slp]').forEach(function(b){ b.onclick=function(){ var d=day(); var v=(d.sleep_hours!=null?d.sleep_hours:7)+parseFloat(b.dataset.slp); d.sleep_hours=Math.max(0,Math.min(14,Math.round(v*4)/4)); touchDay(); renderToday(); }; });
   $$('[data-w]').forEach(function(b){ b.onclick=function(){
