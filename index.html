@@ -358,6 +358,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <button class="btn pri full" id="pLog">Log pulse</button>
     </div>
     <div id="pList" style="margin-top:10px"></div>
+    <button class="btn sm full" id="flagBtn" style="margin-top:8px">Someone flagged me <span class="small muted" id="flagN"></span></button>
   </div>
 
   <div class="card">
@@ -583,7 +584,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.22.3';
+var APP_VERSION = '1.22.4';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -908,6 +909,7 @@ var FEATURES=[
   ['water','Water bottles', function(k){ return waterMl(k)>0; }],
   ['weigh','Weigh-in', function(k){ return !!(S.weights[k]||(S.phoenix[k]&&S.phoenix[k].weighed_in)); }],
   ['ticks','Manual daily ticks', function(k,d){ return Object.keys(d.checks||{}).some(function(x){return d.checks[x];}); }],
+  ['flags','Team flagged me', function(k){ return flagsOn(k).length>0; }],
   ['close','Close the day', function(k,d,L){ return !!L.closed; }],
   ['miss','Missed-day reasons', function(k,d,L){ return !!L.miss; }],
   ['weekly','Weekly review', {demand:true}, function(k){ return S.entries.some(function(e){return e.date===k&&e.kind==='weekly';}); }],
@@ -1029,9 +1031,27 @@ function buildScales(){
   });
 }
 
+// "Team flagged me": David's habit of inviting the team to say when you look flat. One tap, plus an optional note.
+function flagsOn(k){ return ((S.days[k]||{}).log||{}).flags||[]; }
+function openFlag(){
+  var h='<div class="row" style="margin-bottom:8px"><b>Someone flagged me</b><button class="btn sm" style="flex:none" id="shClose">Close</button></div>'+
+    '<p class="small muted" style="margin:0 0 10px">Someone noticed how you were coming across. Log it so you can compare what they saw with how you felt.</p>'+
+    '<div class="yn"><button data-fk="flat">Looked flat</button><button data-fk="best">At my best</button></div>'+
+    '<input type="text" id="flWho" placeholder="Who (optional)" style="margin-top:10px">'+
+    '<textarea id="flNote" class="grow" rows="2" placeholder="What they said, and how you actually felt (optional)" style="margin-top:8px"></textarea>'+
+    '<div class="sp"></div><button class="btn pri full" id="flSave">Log it</button>';
+  var k=todayKey(), fl=flagsOn(k);
+  if(fl.length) h+='<div class="lbl"><span>Today</span></div>'+fl.map(function(f){ return '<div class="small" style="padding:4px 0">'+hhmm(f.at)+' · <b>'+(f.kind==='flat'?'Looked flat':'At my best')+'</b>'+(f.who?' · '+esc(f.who):'')+(f.note?'<div class="muted">'+esc(f.note)+'</div>':'')+'</div>'; }).join('');
+  $('#sheetBody').innerHTML=h; SHEET_ID=null; $('#sheet').classList.add('on');
+  var kind=null; $('#shClose').onclick=function(){ closeSheet(); };
+  $$('#sheetBody [data-fk]').forEach(function(b){ b.onclick=function(){ kind=b.dataset.fk; $$('#sheetBody [data-fk]').forEach(function(x){ x.classList.toggle('on',x===b); }); }; });
+  $('#flSave').onclick=function(){ if(!kind){ toast('Flat or at your best?'); return; }
+    var L=rlog(k); L.flags=L.flags||[]; L.flags.push({at:new Date().toISOString(), kind:kind, who:$('#flWho').value.trim()||null, note:$('#flNote').value.trim()||null});
+    touchDay(k); closeSheet(); renderToday(); toast('Logged'); };
+}
 function renderOneThing(){ var el=$('#htNote'); if(!el) return; var t=((S.days[todayKey()]||{}).intention||'').trim();
   el.innerHTML=t?'This morning you said: <b>'+esc(t)+'</b>':'<span class="muted">You didn\'t set one this morning.</span>'; }
-function renderToday(){ renderOneThing();
+function renderToday(){ renderOneThing(); var fn=$('#flagN'); if(fn){ var n=flagsOn(todayKey()).length; fn.textContent=n?'· '+n+' today':''; }
   var k=todayKey(), d=day(k), ph=S.phoenix[k];
   // scales
   $$('#v-today .scale').forEach(function(el){ var v=d[el.dataset.k]; $$('button',el).forEach(function(b){ b.classList.toggle('on', +b.dataset.v===v); }); });
@@ -1425,7 +1445,7 @@ function bindToday(){
     w.updated_at=new Date().toISOString(); w.source='five-brains'; S.dirty.water[k]=1; touchDay(k); renderToday(); renderHeader();
   }; });
   $('#wBtn').onclick=logWeight;
-  $('#pLog').onclick=logPulse; bindWalk();
+  $('#pLog').onclick=logPulse; bindWalk(); $('#flagBtn').onclick=openFlag;
   $('#pOpen').onclick=function(){ FOLD.pulse=false; applyFolds(); };
   $$('.card.fold>h2').forEach(function(h){ h.onclick=function(){ var key=h.parentNode.dataset.fold; FOLD[key]=!isFolded(key); applyFolds(); }; });
   $$('[data-r]').forEach(function(b){ var x=b.dataset.r, lp=null, fired=false;
