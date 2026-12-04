@@ -584,7 +584,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.22.4';
+var APP_VERSION = '1.22.5';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -2092,7 +2092,13 @@ function reportStats(){
   var stake=pul.filter(function(e){return e.analysis&&isMtg(e);}).map(function(e){return e.analysis.energy;});
   var nonStake=pul.filter(function(e){return e.analysis&&ctxList(e.analysis).length&&!isMtg(e);}).map(function(e){return e.analysis.energy;});
   var w=ks.map(function(k){ var p=S.phoenix[k]; return S.weights[k]||(p&&p.weight_kg)||null; }).filter(Boolean);
-  return { from:from, to:to, days:ks.length, keys:ks, tracked:tracked.length, perfect:perfect.length, best:best, streak:streak(),
+  // From 5 Dec: tank left at day's end, "what was enough", and team flags (with his own pulse readings that day, to test the mask).
+  var tank=ks.map(function(k){ var L=(S.days[k]||{}).log||{}; return L.tank!=null?{date:k,v:+L.tank}:null; }).filter(Boolean);
+  var enough=ks.map(function(k){ var L=(S.days[k]||{}).log||{}; return L.enough&&L.enough.trim()?{date:k,text:L.enough.trim()}:null; }).filter(Boolean);
+  var flags=[]; ks.forEach(function(k){ (((S.days[k]||{}).log||{}).flags||[]).forEach(function(f){ var pd=pul.filter(function(e){ return e.date===k&&e.analysis; });
+    flags.push({date:k, at:f.at, kind:f.kind, note:f.note||null, day_energy:avgOf(pd.map(function(e){return e.analysis.energy;})), day_revs:avgOf(pd.map(function(e){return e.analysis.revs;}))}); }); });
+  return { tank:{days:tank.length, avg:tank.length?Math.round(tank.reduce(function(a,t){return a+t.v;},0)/tank.length):null, near20:tank.filter(function(t){return t.v===10||t.v===20;}).length, empty:tank.filter(function(t){return t.v===0;}).length, plenty:tank.filter(function(t){return t.v>=40;}).length, list:tank},
+    enough:enough, flags:flags, from:from, to:to, days:ks.length, keys:ks, tracked:tracked.length, perfect:perfect.length, best:best, streak:streak(),
     sleep:avgOf(D('sleep_hours')), sleepQ:avgOf(D('sleep_quality')), eAM:avgOf(D('energy_am')), ePM:avgOf(D('energy_pm')), mood:avgOf(D('mood')), stress:avgOf(D('stress')), focus:avgOf(D('focus')),
     pulses:pul.length, pulseE:avgOf(pul.map(function(e){return e.analysis&&e.analysis.energy;})), revs:avgOf(pul.map(function(e){return e.analysis&&e.analysis.revs;})),
     afterRec:avgOf(after), afterRecN:after.filter(Boolean).length, noRec:avgOf(other), noRecN:other.filter(Boolean).length,
@@ -2137,7 +2143,10 @@ function renderReport(){
   if(A&&A.focus2) h+='<div class="box" contenteditable>'+esc(A.focus2)+'</div>';
   h+='<h3>Supporting observations</h3><table><tr><th>Observation from the debrief</th><th>What the data shows</th></tr>'+
      '<tr><td>Calm surface, high revs underneath</td><td>Avg revs '+fmt(R.revs)+'/5 against avg energy '+fmt(R.pulseE)+'/5</td></tr>'+
-     '<tr><td>Goals reset upward mid-day</td><td>'+(R.goalMoved==null?'not logged yet':'Goalposts moved on '+R.goalMoved+'% of '+R.goalN+' logged days; original target hit '+fmt(R.hitTarget,'%'))+'</td></tr></table>';
+     '<tr><td>Goals reset upward mid-day</td><td>'+(R.goalMoved==null?'not logged yet':'Goalposts moved on '+R.goalMoved+'% of '+R.goalN+' logged days; original target hit '+fmt(R.hitTarget,'%'))+(R.enough.length?'; "what was enough" written on '+R.enough.length+' days':'')+'</td></tr>'+
+     '<tr><td>Finishing with about 20% in the tank</td><td>'+(R.tank.days?'Logged on '+R.tank.days+' day'+(R.tank.days===1?'':'s')+' (from 5 Dec): average '+R.tank.avg+'% left · about 20% (10–20%) on '+R.tank.near20+' · empty on '+R.tank.empty+' · 40%+ on '+R.tank.plenty:'not logged yet (added 5 Dec)')+'</td></tr>'+
+     '<tr><td>Inviting the team to flag when he looks flat</td><td>'+(R.flags.length?R.flags.filter(function(f){return f.kind==='flat';}).length+' "looked flat" and '+R.flags.filter(function(f){return f.kind==='best';}).length+' "at my best" flags (from 5 Dec)':'none logged yet (added 5 Dec)')+'</td></tr></table>';
+  if(R.flags.length) h+='<h3>Team flags vs his own readings that day</h3><table><tr><th>When</th><th>Flagged as</th><th>His avg energy that day</th><th>His avg revs that day</th><th>Note</th></tr>'+R.flags.map(function(f){ return '<tr><td>'+esc(niceDate(f.date))+' '+hhmm(f.at)+'</td><td>'+(f.kind==='flat'?'Looked flat':'At his best')+'</td><td>'+fmt(f.day_energy)+'</td><td>'+fmt(f.day_revs)+'</td><td contenteditable>'+esc(f.note||'')+'</td></tr>'; }).join('')+'</table><p class="muted small">Names are left out. A gap between how he looked and his own readings is the "calm surface, high revs" mask showing.</p>';
   h+='<h2>3. Energy by time of day</h2><table><tr><th>Time block</th><th>Avg energy</th><th>Avg revs</th><th>Readings</th><th>Ideas</th><th>Feelings &amp; thoughts</th><th>Walks</th></tr>'+
      R.tod.by_block.map(function(b){return '<tr><td>'+b.block+'</td><td>'+heat(b.avg_energy)+'</td><td>'+heat(b.avg_revs,true)+'</td><td>'+b.n+'</td><td>'+b.ideas+'</td><td>'+b.feelings+'</td><td>'+b.walks+'</td></tr>';}).join('')+'</table>';
   h+='<h3>Drains vs chargers (avg energy by activity)</h3>'+(R.tod.by_activity.length?'<table><tr><th>Doing</th><th>Avg energy</th><th>n</th></tr>'+R.tod.by_activity.map(function(a){return '<tr><td>'+esc(a.doing)+'</td><td>'+heat(a.avg_energy)+'</td><td>'+a.n+'</td></tr>';}).join('')+'</table>':'<p class="muted">No tagged pulses yet.</p>');
@@ -2155,6 +2164,7 @@ function renderReport(){
   h+='<h2 class="pb">5. Reflections</h2>';
   if(A){ h+='<h3>Key patterns</h3>'+L(A.key_patterns)+'<h3>What worked</h3>'+L(A.what_worked)+'<h3>What didn\'t</h3>'+L(A.what_didnt)+'<h3>Recurring themes (journal)</h3>'+L(A.themes)+(A.ideas_digest&&A.ideas_digest.length?'<h3>Ideas digest</h3>'+L(A.ideas_digest):'')+'<h3>Proposed next phase</h3>'+L(A.next_phase)+'<h3>Questions for Dave</h3>'+L(A.questions_for_dave); }
   else h+='<p class="muted">Tap “Write AI summary” to draft patterns, what worked, themes and questions for Dave. Journal entries are summarised as themes only; no raw transcripts go in the report.</p>';
+  if(R.enough.length) h+='<h3>What was enough (his words, evening check-in)</h3><table><tr><th>Day</th><th>Enough</th><th>Tank left</th></tr>'+R.enough.map(function(x){ var t=R.tank.list.filter(function(y){return y.date===x.date;})[0]; return '<tr><td>'+esc(niceDate(x.date))+'</td><td>'+esc(x.text)+'</td><td>'+(t?t.v+'%':'–')+'</td></tr>'; }).join('')+'</table>';
   var js=S.entries.filter(function(e){return (e.kind==='feelings'||e.kind==='ideas')&&!e._deleted&&e.date>=R.from&&e.date<=R.to;}).slice().sort(function(a,b){return a.created_at<b.created_at?-1:1;});
   if(js.length){ h+='<h3>Journal: entry summaries</h3><table><tr><th>When</th><th>Type</th><th>Summary</th></tr>'+js.map(function(e){ var a=e.analysis, sm=a?(a.title?a.title+': ':'')+(a.summary||''):(e.transcript.split(/(?<=[.!?])\s/)[0].slice(0,160)+(e.transcript.length>160?'…':''));
       return '<tr><td>'+esc(niceDate(e.date))+' '+hhmm(e.created_at)+'</td><td>'+(e.kind==='ideas'?'Idea':'Feelings &amp; thoughts')+'</td><td>'+esc(sm)+(a?'':' <span class="muted">(not reflected yet)</span>')+'</td></tr>'; }).join('')+'</table><p class="muted small">Full transcripts are in Appendix B.</p>'; }
@@ -2169,7 +2179,8 @@ function renderReport(){
    '<tr><td>Active recovery</td><td>One-tap 7-min walks, protein/carb snacks, and a guided 4-in/6-out breathing set (×4)</td><td>Focus point 2, and its measured effect on the next pulse</td></tr>'+
    '<tr><td>Water</td><td>Daily water, shared with Phoenix</td><td>Recovery</td></tr>'+
    '<tr><td>Daily ticks</td><td>Diary reviewed, walk-and-talks, habits; several auto-tick from data</td><td>Habit building: a streak of days you showed up (any check-in, entry or tick), full days counted separately, and days you didn\'t show up logged with a reason</td></tr>'+
-   '<tr><td>Evening check-in</td><td>Energy, mood, stress, focus, whether the goalposts moved, original target hit, win, gratitude</td><td>Catches the mid-day upward goal reset</td></tr>'+
+   '<tr><td>Evening check-in</td><td>Energy, mood, stress, focus, whether the goalposts moved, original target hit, win, gratitude; from 5 Dec also "what was enough today?" and tank left (aiming for about 20%)</td><td>Catches the mid-day upward goal reset, and tests the 20%-in-the-tank goal directly</td></tr>'+
+   '<tr><td>Someone flagged me (from 5 Dec)</td><td>One tap when someone says he looks flat or at his best, with an optional note</td><td>David\'s habit of inviting the team to flag it; compared with his own readings that day</td></tr>'+
    '<tr><td>Voice journal: Feelings</td><td>Spoken entry, transcribed, then given a structured reflection</td><td>Processing; spots patterns over time</td></tr>'+
    '<tr><td>Voice journal: Ideas</td><td>Spoken idea, turned into a brief, logged with time and energy at capture</td><td>Finds creative windows</td></tr>'+
    '<tr><td>Weekly review</td><td>AI pattern analysis across the week</td><td>Peak, slump and idea windows; drains vs chargers; a draft ideal day</td></tr>'+
@@ -2191,7 +2202,7 @@ async function reportAI(){
   if(sw.total) toast(sw.failed ? (sw.total-sw.failed)+' of '+sw.total+' caught up. The rest still go in using their full text.' : 'All '+sw.total+' pending entries reflected.');
   b.innerHTML='<span class="spin"></span> Writing…';
   try{
-    var R=reportStats(); R.sweep=sw; var copy=JSON.parse(JSON.stringify(R)); delete copy.keys; delete copy.weeklies;
+    var R=reportStats(); R.sweep=sw; var copy=JSON.parse(JSON.stringify(R)); delete copy.keys; delete copy.weeklies; copy.note_on_new_measures='tank (energy left at day end, goal about 20%), enough (his own what-was-enough-today line) and flags (team said he looked flat or at his best, with his own pulse energy and revs that day) only started on 5 Dec, so judge them on those days only and say how few days they cover.';
     var weeks=R.weeklies.map(function(e){return {date:e.date, analysis:e.analysis};});
     var budget=60000;
     var ents=S.entries.filter(function(e){return (e.kind==='feelings'||e.kind==='ideas')&&!e._deleted&&e.date>=R.from&&e.date<=R.to;}).slice().reverse()
