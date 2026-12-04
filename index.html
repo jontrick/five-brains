@@ -441,6 +441,10 @@ table.tod th{color:var(--mut);font-weight:500}
 
 <!-- ═════════ TRENDS ═════════ -->
 <section class="view" id="v-trends">
+  <div class="card"><h2><i data-ic="swap"></i> What comes before your highs and lows <span class="tag">30 days</span></h2>
+    <p class="small muted" style="margin:0 0 10px">Average energy after each pulse tag, lowest first. Look once a week.</p><div id="dcBox"></div></div>
+  <button class="btn full" id="trMoreBtn" style="margin-bottom:12px">More charts</button>
+  <div id="trMore" style="display:none">
   <div class="card">
     <h2><i data-ic="calendar"></i> Consistency <span class="tag" id="chTag"></span></h2>
     <div class="cal" id="cal"></div>
@@ -448,7 +452,6 @@ table.tod th{color:var(--mut);font-weight:500}
   </div>
   <div class="card"><h2><i data-ic="alert"></i> Why days get missed <span class="tag">30 days</span></h2><div id="missWhy"></div></div>
   <div class="card"><h2><i data-ic="clock"></i> Your day, by the clock <span class="tag" id="todTag">30 days</span></h2><div id="todBox"></div></div>
-  <div class="card"><h2><i data-ic="swap"></i> Drains vs chargers <span class="tag">avg energy</span></h2><div id="dcBox"></div></div>
   <div class="card"><h2><i data-ic="cloud"></i> Weather vs you <span class="tag">actual, 60 days</span></h2><div id="wxBox"></div></div>
   <div class="card"><h2><i data-ic="brain"></i> 5Brains <span class="tag">read from your answers · 30d</span></h2><div id="brainTrend"></div></div>
   <div class="card"><h2><i data-ic="pulse"></i> Energy & mood <span class="tag">14 days</span></h2><svg class="chart" id="cEnergy"></svg>
@@ -457,6 +460,7 @@ table.tod th{color:var(--mut);font-weight:500}
     <div class="legend"><span><i style="background:var(--acc2)"></i>Hours</span><span id="slpQAvg"></span></div></div>
   <div class="card"><h2><i data-ic="scale"></i> Bodyweight <span class="tag">30 days</span></h2><svg class="chart" id="cWeight"></svg><div class="small muted" id="wSummary"></div></div>
   <div class="card"><h2><i data-ic="bars"></i> Habit hit-rate <span class="tag">14 days</span></h2><div id="hitRate"></div></div>
+  </div>
 </section>
 
 <!-- ═════════ SETTINGS ═════════ -->
@@ -575,7 +579,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.22.0';
+var APP_VERSION = '1.22.1';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1993,6 +1997,7 @@ function wxBuckets(from,to){
   return { buckets:out.map(function(b){ return {label:b.label,days:b.n,energy:avg(b.e),mood:avg(b.m),missed:b.miss}; }), rain:{days:rain.n,energy:avg(rain.e)}, dry:{days:dry.n,energy:avg(dry.e)} };
 }
 function renderTrends(){
+  var mb=$('#trMoreBtn'); if(mb && !mb.onclick) mb.onclick=function(){ var m=$('#trMore'), on=m.style.display==='none'; m.style.display=on?'':'none'; mb.textContent=on?'Fewer charts':'More charts'; };
   var ts=todSummary(30), tot=ts.by_block.reduce(function(a,b){return a+b.n;},0);
   $('#todTag').textContent=tot+' readings · 30d';
   $('#todBox').innerHTML = tot ? '<table class="tod"><tr><th>When</th><th>Energy</th><th>Revs</th><th>'+ic('bulb','sm mut')+'</th><th>'+ic('heart','sm mut')+'</th><th>'+ic('walk','sm mut')+'</th></tr>'+ts.by_block.map(function(b){ return '<tr><td>'+b.block+'</td><td>'+heat(b.avg_energy)+'</td><td>'+heat(b.avg_revs,true)+'</td><td>'+(b.ideas||'')+'</td><td>'+(b.feelings||'')+'</td><td>'+(b.walks||'')+'</td></tr>'; }).join('')+'</table><p class="small muted" style="margin:8px 0 0">Energy from pulses and check-ins. Revs = what\'s running underneath. The icon columns count ideas, feelings and walks, so you can see when you record them. Needs ~2 weeks to mean much.</p>'
@@ -2001,7 +2006,7 @@ function renderTrends(){
   $('#wxBox').innerHTML = wn ? '<table class="tod"><tr><th>Feels-like max</th><th>Days</th><th>Energy</th><th>Mood</th><th>Missed</th></tr>'+WX.buckets.map(function(b){ return '<tr><td>'+b.label+'</td><td>'+b.days+'</td><td>'+heat(b.energy)+'</td><td>'+heat(b.mood)+'</td><td>'+(b.days?b.missed:'')+'</td></tr>'; }).join('')+'</table>'+
     '<p class="small muted" style="margin:8px 0 0">Rain days (2 mm+): energy '+(WX.rain.energy==null?'–':WX.rain.energy)+' over '+WX.rain.days+' days · dry days: '+(WX.dry.energy==null?'–':WX.dry.energy)+' over '+WX.dry.days+'. Actual weather where you were, logged each night.</p>'
     : '<p class="small muted">Builds up automatically. Yesterday\'s actual weather is logged when you open the app each morning.</p>';
-  $('#dcBox').innerHTML = ts.by_activity.length ? ts.by_activity.map(function(a){ return '<div class="bbar"><span class="nm" style="width:130px">'+esc(a.doing)+'</span><div class="prog"><i style="width:'+a.avg_energy*20+'%;background:'+(a.avg_energy>=3.5?'var(--ok)':a.avg_energy>=2.5?'var(--warm)':'var(--red)')+'"></i></div><b>'+a.avg_energy+'</b><span class="small muted">×'+a.n+'</span></div>'; }).join('') : '<p class="muted small">Tag what you were doing when you log a pulse.</p>';
+  $('#dcBox').innerHTML = ts.by_activity.length ? ts.by_activity.slice().sort(function(a,b){ return a.avg_energy-b.avg_energy; }).map(function(a){ return '<div class="bbar"><span class="nm" style="width:130px">'+esc(a.doing)+'</span><div class="prog"><i style="width:'+a.avg_energy*20+'%;background:'+(a.avg_energy>=3.5?'var(--ok)':a.avg_energy>=2.5?'var(--warm)':'var(--red)')+'"></i></div><b>'+a.avg_energy+'</b><span class="small muted">×'+a.n+'</span></div>'; }).join('') : '<p class="muted small">Tag what you were doing when you log a pulse.</p>';
   var t=todayKey(), g='', start=S.settings.start;
   var dow=(bris().getDay()+6)%7, first=addDays(t,-(dow+7*7));
   g+=['M','T','W','T','F','S','S'].map(function(x){return '<b>'+x+'</b>';}).join('');
