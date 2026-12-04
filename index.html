@@ -575,7 +575,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.21.2';
+var APP_VERSION = '1.21.3';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -1267,7 +1267,7 @@ function loadLeaflet(){ return new Promise(function(res){ if(window.L&&window.L.
 function hav(a,b){ var R=6371,dLat=(b[0]-a[0])*Math.PI/180,dLon=(b[1]-a[1])*Math.PI/180; var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2); return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x)); }
 async function startWalk(prev, hidden){
   WK={on:true, paused:false, start:Date.now(), pausedMs:0, pauseAt:null, coords:[], km:0, map:null, path:null, mk:null, watch:null, iv:null, lock:null, at:new Date().toISOString(), hidden:false};
-  if(prev){ ['paused','start','pausedMs','pauseAt','coords','km','at'].forEach(function(f){ if(prev[f]!=null) WK[f]=prev[f]; }); }
+  if(prev){ ['paused','start','pausedMs','pauseAt','coords','km','at','lastMove'].forEach(function(f){ if(prev[f]!=null) WK[f]=prev[f]; }); }
   WK.hidden=!!hidden; $('#walkov').classList.toggle('on',!hidden); $('#walkPill').classList.toggle('on',!!hidden);
   $('#wPause').textContent=WK.paused?'Resume':'Pause'; $('#wGps').textContent='…'; $('#wKm').textContent=WK.km.toFixed(2); $('#wPace').textContent='–';
   try{ if(navigator.wakeLock) WK.lock=await navigator.wakeLock.request('screen'); }catch(e){}
@@ -1284,7 +1284,7 @@ async function startWalk(prev, hidden){
       if(WK.paused || c.accuracy>50) return;
       var last=WK.coords[WK.coords.length-1];
       if(last){ var d=hav(last,pt); if(d<0.004) return; WK.km+=d; }
-      WK.coords.push(pt);
+      WK.coords.push(pt); WK.lastMove=Date.now();
       if(WK.path){ WK.path.setLatLngs(WK.coords); }
       if(WK.map){ var acc=getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#7cc4b8';
         if(WK.mk) WK.mk.setLatLng(pt); else WK.mk=L.circleMarker(pt,{radius:8,fillColor:acc,color:'#fff',weight:2,fillOpacity:1}).addTo(WK.map);
@@ -1295,11 +1295,22 @@ async function startWalk(prev, hidden){
 }
 function walkElapsed(){ return (Date.now()-WK.start-WK.pausedMs-(WK.paused?Date.now()-WK.pauseAt:0))/1000; }
 // The walk is saved every second, so hiding it, a reload or iOS closing the app never loses it.
-function saveWalk(){ try{ localStorage.setItem('fb_walk',JSON.stringify({paused:WK.paused,start:WK.start,pausedMs:WK.pausedMs,pauseAt:WK.pauseAt,coords:WK.coords,km:WK.km,at:WK.at,day:todayKey(),saved:Date.now()})); }catch(e){} }
+function saveWalk(){ try{ localStorage.setItem('fb_walk',JSON.stringify({paused:WK.paused,start:WK.start,pausedMs:WK.pausedMs,pauseAt:WK.pauseAt,coords:WK.coords,km:WK.km,at:WK.at,lastMove:WK.lastMove||null,day:todayKey(),saved:Date.now()})); }catch(e){} }
 function hideWalk(){ if(!WK.paused){ WK.paused=true; WK.pauseAt=Date.now(); $('#wPause').textContent='Resume'; } WK.hidden=true; $('#walkov').classList.remove('on'); $('#walkPill').classList.add('on'); walkTick(); }
 function showWalk(){ WK.hidden=false; $('#walkPill').classList.remove('on'); $('#walkov').classList.add('on'); setTimeout(function(){ WK.map&&WK.map.invalidateSize(); },150); walkTick(); }
 function restoreWalk(){ try{ var w=JSON.parse(localStorage.getItem('fb_walk')||'null'); if(!w) return;
-  if(w.day!==todayKey() || Date.now()-w.saved>4*3600e3){ localStorage.removeItem('fb_walk'); return; }
+  if(w.day!==todayKey() || Date.now()-w.saved>4*3600e3){
+    // An unfinished walk is never thrown away: log it up to the last moment it was running.
+    // A walk left running (forgot to finish) ends at the last GPS movement, or after 60 minutes at most.
+    var endMs=w.paused&&w.pauseAt?w.pauseAt:(w.lastMove||w.saved), secs=Math.round((endMs-w.start-(w.pausedMs||0))/1000);
+    if(!(w.paused&&w.pauseAt) && !w.lastMove && secs>3600){ secs=3600; endMs=w.start+(w.pausedMs||0)+3600e3; }
+    localStorage.removeItem('fb_walk');
+    if(secs>=60){ var co=w.coords||[], step=Math.max(1,Math.ceil(co.length/150));
+      var L=rlog(w.day); L.walk=L.walk||[]; if(!L.walk.some(function(x){ return x.at===w.at; })){
+        L.walk.push({at:w.at, end:new Date(endMs).toISOString(), secs:secs, km:co.length>1?+(+w.km).toFixed(3):null, route:co.filter(function(_,i){return i%step===0;}), autoSaved:true});
+        L.walk.sort(function(a,b){ return a.at<b.at?-1:1; }); touchDay(w.day); renderAll(); }
+      toast('Saved your unfinished walk from '+hhmm(w.at)+' ('+fmtDur(secs)+'). Check it in Walks.'); }
+    return; }
   if(!w.paused){ w.paused=true; w.pauseAt=w.saved; } startWalk(w,true); toast('Your walk is paused. Tap Back to walk to carry on.'); }catch(e){} }
 function walkTick(){ if(!WK.on) return; var s=walkElapsed(); saveWalk();
   $('#wpTxt').innerHTML='Walk <b>'+fmtDur(s)+'</b>'+(WK.paused?' · paused':'');
