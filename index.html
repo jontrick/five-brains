@@ -575,7 +575,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.21.3';
+var APP_VERSION = '1.21.4';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -909,6 +909,23 @@ function usageStats(from,to){
     ks.forEach(function(k){ var d=S.days[k]||{checks:{}}, L=d.log||{}; if(f[2](k,d,L)){ used++; last=k; count+= f[3]?f[3](k):1; } });
     return {id:f[0], name:f[1], days_used:used, of_days:ks.length, pct:Math.round(used/n*100), total:count, last_used:last}; });
 }
+// Plain-text copy of a system review, for pasting into a chat with Claude.
+function reviewText(r){ var L=['5 BRAINS SYSTEM REVIEW · '+niceDate(r.date)+' (covers '+niceDate(r.from)+' to '+niceDate(r.date)+') · next review '+niceDate(r.next),
+  'Please read this and make the app changes it calls for (5 Brains app, jontrick/five-brains).',''];
+  L.push('USAGE (days used out of days available, leave/sick/rest days excluded)');
+  (r.usage||[]).forEach(function(u){ L.push('- '+u.name+': '+u.days_used+'/'+u.of_days+' days ('+u.pct+'%)'+(r.votes&&r.votes[u.id]?' · my vote: '+r.votes[u.id]:'')); });
+  if(r.pulse_tags){ var T=r.pulse_tags; L.push('','PULSE TAGS','- Used: '+(T.used.map(function(x){return x.tag+' ('+x.uses+')';}).join(', ')||'none'),'- Never used: '+(T.unused.join(', ')||'none'));
+    if(T.building&&T.building.length) L.push('- Typed, not a pill yet: '+T.building.map(function(x){return x.tag+' ('+x.uses_60d+')';}).join(', ')); }
+  L.push('','WHAT\'S ANNOYING OR NOT WORKING',r.worse||'-','','WHAT\'S HELPING',r.better||'-','','PARKED IDEAS',r.parked||'-');
+  var a=r.ai; if(a){ L.push('','CLAUDE\'S RECOMMENDATION IN THE APP',a.headline||'');
+    function sec(t,arr,f){ if(arr&&arr.length){ L.push('',t); arr.forEach(function(x){ L.push('- '+f(x)); }); } }
+    sec('Keep',a.keep,function(x){return x;}); sec('Simplify',a.simplify,function(x){return x.feature+': '+x.how;});
+    sec('Switch off for now',a.switch_off,function(x){return x.feature+': '+x.why;}); sec('Add at the next review',a.add_next_time,function(x){return x;});
+    sec('Leaner day',a.leaner_day,function(x){return x;}); sec('Watch until next review',a.watch_until_next_review,function(x){return x;}); }
+  else L.push('','(No recommendation was saved with this review.)');
+  return L.join('\n'); }
+function copyText(txt, label){ (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(txt):Promise.reject()).then(function(){ toast((label||'Copied')+'. Paste it into your chat with Claude.'); },
+  function(){ $('#sheetBody').innerHTML='<b>Copy</b><p class="small muted">Press and hold in the box, Select All, then Copy.</p><textarea rows="14">'+esc(txt)+'</textarea><div class="sp"></div><button class="btn full" id="cpDone">Done</button>'; $('#sheetBody textarea').select(); $('#cpDone').onclick=function(){ closeSheet(); }; $('#sheet').classList.add('on'); }); }
 function satOnOrBefore(k){ var p=k.split('-'), d=new Date(+p[0],+p[1]-1,+p[2]); return addDays(k,-((d.getDay()+1)%7)); }
 function srNext(){ var r=(S.reviews||[]).slice(-1)[0]; return r ? r.next : (S.settings.firstReview||'2026-12-05'); }
 function srDue(){ return todayKey()>=srNext(); }   // shows from the Saturday, and stays every day after until a review is saved
@@ -932,11 +949,12 @@ function openSystemReview(){
      '<div class="lbl"><span>What\'s genuinely helping?</span><button class="btn sm dict" data-dict="srBetter">Talk</button></div><textarea id="srBetter" class="grow" rows="2"></textarea>'+
      '<div class="lbl"><span>Ideas to add later (parked for the next review)</span><button class="btn sm dict" data-dict="srPark">Talk</button></div><textarea id="srPark" class="grow" rows="2">'+esc(prev&&prev.parked||'')+'</textarea>'+
      '<div class="sp"></div><button class="btn pri full" id="srAI">'+ic('sparkle','sm mut')+' Get a recommendation &amp; save review</button><div id="srOut"></div>';
-  if(S.reviews&&S.reviews.length) h+='<div class="lbl"><span>Past reviews</span></div>'+S.reviews.slice().reverse().map(function(r){ return '<div class="ent"><div class="t">'+esc(niceDate(r.date))+'<span class="tag">next '+esc(niceDate(r.next))+'</span></div><p>'+esc((r.ai&&r.ai.headline)||'Saved')+'</p></div>'; }).join('');
+  if(S.reviews&&S.reviews.length) h+='<div class="lbl"><span>Past reviews</span></div>'+S.reviews.slice().reverse().map(function(r){ return '<div class="ent"><div class="t">'+esc(niceDate(r.date))+'<span class="tag">next '+esc(niceDate(r.next))+'</span></div><p>'+esc((r.ai&&r.ai.headline)||'Saved')+'</p><button class="btn sm" data-srcp="'+r.date+'">Copy for Claude</button></div>'; }).join('');
   $('#sheetBody').innerHTML=h; SHEET_ID=null; $('#sheet').classList.add('on'); setTimeout(growAll,0);
   $('#shClose').onclick=function(){ closeSheet(); renderAll(); };
   $$('#sheetBody [data-sv]').forEach(function(g){ $$('.chip',g).forEach(function(c){ c.onclick=function(){ V[g.dataset.sv]=c.textContent; $$('.chip',g).forEach(function(z){z.classList.toggle('on',z===c);}); }; }); });
   $$('#sheetBody [data-dict]').forEach(function(b){ b.onclick=function(){ dictate($('#'+b.dataset.dict), b); }; });
+  $$('#sheetBody [data-srcp]').forEach(function(b){ b.onclick=function(){ var r=(S.reviews||[]).filter(function(x){ return x.date===b.dataset.srcp; }).pop(); if(r) copyText(reviewText(r),'Review copied'); }; });
   $('#srAI').onclick=async function(){
     var btn=this; btn.disabled=true; btn.innerHTML='<span class="spin"></span> Thinking…';
     var rev={date:to, from:from, next:satOnOrBefore(addDays(to,91)), usage:U, pulse_tags:TU, votes:Object.assign({},V), worse:$('#srWorse').value.trim(), better:$('#srBetter').value.trim(), parked:$('#srPark').value.trim(), ai:null};
@@ -950,7 +968,8 @@ function openSystemReview(){
       '<h3>Simplify</h3>'+(a.simplify||[]).map(function(x){return '<div class="callout"><b>'+esc(x.feature)+'</b> · '+esc(x.how)+'</div>';}).join('')+
       '<h3>Switch off for now</h3>'+(a.switch_off||[]).map(function(x){return '<div class="callout w"><b>'+esc(x.feature)+'</b> · '+esc(x.why)+'</div>';}).join('')+
       '<h3>Add at the next review</h3>'+li(a.add_next_time)+'<h3>Leaner day</h3>'+li(a.leaner_day)+'<h3>Watch until '+esc(niceDate(rev.next))+'</h3>'+li(a.watch_until_next_review)+'</div>'; }
-    $('#srOut').innerHTML=o+'<p class="small muted">Saved. Next review due '+esc(niceDate(rev.next))+'. Send me a screenshot of this and I\'ll make the changes.</p>';
+    $('#srOut').innerHTML=o+'<p class="small muted">Saved. Next review due '+esc(niceDate(rev.next))+'.</p><button class="btn pri full" id="srCopy">Copy review for Claude</button>';
+    $('#srCopy').onclick=function(){ copyText(reviewText(rev),'Review copied'); };
     btn.disabled=false; btn.textContent='Saved'; renderAll();
   };
 }
