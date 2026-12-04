@@ -583,7 +583,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.22.2';
+var APP_VERSION = '1.22.3';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -910,21 +910,23 @@ var FEATURES=[
   ['ticks','Manual daily ticks', function(k,d){ return Object.keys(d.checks||{}).some(function(x){return d.checks[x];}); }],
   ['close','Close the day', function(k,d,L){ return !!L.closed; }],
   ['miss','Missed-day reasons', function(k,d,L){ return !!L.miss; }],
-  ['weekly','Weekly review', function(k){ return S.entries.some(function(e){return e.date===k&&e.kind==='weekly';}); }],
+  ['weekly','Weekly review', {demand:true}, function(k){ return S.entries.some(function(e){return e.date===k&&e.kind==='weekly';}); }],
   ['trends','Trends screen', function(k){ return !!(S.usage&&S.usage.view_trends&&S.usage.view_trends.days[k]); }],
-  ['report','Report for Dave', function(k){ return !!(S.usage&&S.usage.report&&S.usage.report.days[k]); }]
+  ['report','Report for Dave', {demand:true}, function(k){ return !!(S.usage&&S.usage.report&&S.usage.report.days[k]); }]
 ];
 function usageStats(from,to){
   var ks=rangeKeys(from,to).filter(function(k){return !isOff(k);}), n=Math.max(1,ks.length);
-  return FEATURES.map(function(f){ var used=0, count=0, last=null;
-    ks.forEach(function(k){ var d=S.days[k]||{checks:{}}, L=d.log||{}; if(f[2](k,d,L)){ used++; last=k; count+= f[3]?f[3](k):1; } });
-    return {id:f[0], name:f[1], days_used:used, of_days:ks.length, pct:Math.round(used/n*100), total:count, last_used:last}; });
+  // Reports (Weekly review, Report for Dave) are on-demand tools for reflecting on the data: shown, never scored on daily use (Jon, 5 Dec).
+  return FEATURES.map(function(f){ var used=0, count=0, last=null, o=(typeof f[2]==='object')?f[2]:{}, test=o.demand?f[3]:f[2], cnt=o.demand?f[4]:f[3];
+    ks.forEach(function(k){ var d=S.days[k]||{checks:{}}, L=d.log||{}; if(test(k,d,L)){ used++; last=k; count+= cnt?cnt(k):1; } });
+    return {id:f[0], name:f[1], days_used:used, of_days:ks.length, pct:Math.round(used/n*100), total:count, last_used:last, on_demand:!!o.demand}; });
 }
 // Plain-text copy of a system review, for pasting into a chat with Claude.
 function reviewText(r){ var L=['5 BRAINS SYSTEM REVIEW · '+niceDate(r.date)+' (covers '+niceDate(r.from)+' to '+niceDate(r.date)+') · next review '+niceDate(r.next),
   'Please read this and make the app changes it calls for (5 Brains app, jontrick/five-brains).',''];
   L.push('USAGE (days used out of days available, leave/sick/rest days excluded)');
-  (r.usage||[]).forEach(function(u){ L.push('- '+u.name+': '+u.days_used+'/'+u.of_days+' days ('+u.pct+'%)'+(r.votes&&r.votes[u.id]?' · my vote: '+r.votes[u.id]:'')); });
+  (r.usage||[]).forEach(function(u){ if(u.on_demand){ return; } L.push('- '+u.name+': '+u.days_used+'/'+u.of_days+' days ('+u.pct+'%)'+(r.votes&&r.votes[u.id]?' · my vote: '+r.votes[u.id]:'')); });
+  var od=(r.usage||[]).filter(function(u){ return u.on_demand; }); if(od.length) L.push('','ON DEMAND, NOT SCORED (reports for reflecting on the data)', od.map(function(u){ return u.name+(u.last_used?' (last used '+niceDate(u.last_used)+')':''); }).join(', '));
   if(r.pulse_tags){ var T=r.pulse_tags; L.push('','PULSE TAGS','- Used: '+(T.used.map(function(x){return x.tag+' ('+x.uses+')';}).join(', ')||'none'),'- Never used: '+(T.unused.join(', ')||'none'));
     if(T.building&&T.building.length) L.push('- Typed, not a pill yet: '+T.building.map(function(x){return x.tag+' ('+x.uses_60d+')';}).join(', ')); }
   L.push('','WHAT\'S ANNOYING OR NOT WORKING',r.worse||'-','','WHAT\'S HELPING',r.better||'-','','PARKED IDEAS',r.parked||'-');
@@ -946,11 +948,13 @@ function openSystemReview(){
   var V=(window._srVotes=window._srVotes||{});
   var h='<div class="row" style="margin-bottom:8px"><b>System review</b><button class="btn sm" style="flex:none" id="shClose">Close</button></div>'+
     '<p class="small muted" style="margin:0 0 10px">'+esc(niceDate(from))+' to '+esc(niceDate(to))+' · '+(U[0]?U[0].of_days:0)+' days (leave/sick/rest excluded). For each part: keep it, simplify it, or drop it.</p>';
-  U.forEach(function(u){ var p=prev&&prev.usage.filter(function(x){return x.id===u.id;})[0];
+  var OD=U.filter(function(u){ return u.on_demand; });
+  U.filter(function(u){ return !u.on_demand; }).forEach(function(u){ var p=prev&&prev.usage.filter(function(x){return x.id===u.id;})[0];
     h+='<div class="card" style="margin:6px 0;padding:10px 12px"><div class="row"><b style="font-size:14px">'+esc(u.name)+'</b><span class="small muted" style="text-align:right">'+u.days_used+'/'+u.of_days+' days'+(u.total>u.days_used?' · '+u.total+' total':'')+(p?' · was '+p.pct+'%':'')+'</span></div>'+
       '<div class="prog" style="margin:6px 0"><i style="width:'+u.pct+'%;background:'+(u.pct>=60?'var(--ok)':u.pct>=25?'var(--warm)':'var(--red)')+'"></i></div>'+
       '<div class="chips pick" data-sv="'+u.id+'">'+['Keep','Simplify','Drop'].map(function(o){return '<span class="chip'+(V[u.id]===o?' on':'')+'">'+o+'</span>';}).join('')+'</div></div>';
   });
+  if(OD.length) h+='<div class="card" style="margin:6px 0;padding:10px 12px"><b style="font-size:14px">On demand, not scored</b><p class="small muted" style="margin:6px 0 0">'+OD.map(function(u){ return esc(u.name)+(u.last_used?' (last used '+esc(niceDate(u.last_used))+')':' (not used yet)'); }).join(' · ')+'. These are for reflecting on your data whenever you choose, so daily use doesn\'t matter.</p></div>';
   var TU=tagUsage(from,to);
   h+='<div class="card" style="margin:6px 0;padding:10px 12px"><b style="font-size:14px">Pulse tags</b>'+
     '<p class="small" style="margin:6px 0 0"><b>Used:</b> '+(TU.used.length?TU.used.map(function(x){return esc(x.tag)+' ('+x.uses+')';}).join(', '):'none yet')+'</p>'+
@@ -970,7 +974,7 @@ function openSystemReview(){
     var btn=this; btn.disabled=true; btn.innerHTML='<span class="spin"></span> Thinking…';
     var rev={date:to, from:from, next:satOnOrBefore(addDays(to,91)), usage:U, pulse_tags:TU, votes:Object.assign({},V), worse:$('#srWorse').value.trim(), better:$('#srBetter').value.trim(), parked:$('#srPark').value.trim(), ai:null};
     try{
-      rev.ai=await callClaude('You are helping Jon refine his own personal 5 Brains app after using it for a while. Goal from his EPP coach: energy efficiency, so the app itself must cost little energy to use. You get measured usage per feature (days used out of days available), his keep/simplify/drop votes, what annoys him, what helps, his parked ideas, pulse tag usage (pulse_tags: tags used with counts, pills never used, typed tags not yet a pill), and the previous review if any. Say which pulse tags to drop and which typed ones to promote. Be blunt and practical. Recommend a leaner daily routine: what to keep, what to merge or simplify, what to switch off for now, and which parked ideas are worth adding at the next review. Base it on the numbers. Return ONLY JSON: {"headline":"one line","keep":[""],"simplify":[{"feature":"","how":""}],"switch_off":[{"feature":"","why":""}],"add_next_time":[""],"leaner_day":["the daily routine in 3-6 steps"],"watch_until_next_review":[""]}',
+      rev.ai=await callClaude('You are helping Jon refine his own personal 5 Brains app after using it for a while. Goal from his EPP coach: energy efficiency, so the app itself must cost little energy to use. You get measured usage per feature (days used out of days available), his keep/simplify/drop votes, what annoys him, what helps, his parked ideas, features marked on_demand (reports he runs when he wants to reflect: never judge or recommend switching these off on usage), pulse tag usage (pulse_tags: tags used with counts, pills never used, typed tags not yet a pill), and the previous review if any. Say which pulse tags to drop and which typed ones to promote. Be blunt and practical. Recommend a leaner daily routine: what to keep, what to merge or simplify, what to switch off for now, and which parked ideas are worth adding at the next review. Base it on the numbers. Return ONLY JSON: {"headline":"one line","keep":[""],"simplify":[{"feature":"","how":""}],"switch_off":[{"feature":"","why":""}],"add_next_time":[""],"leaner_day":["the daily routine in 3-6 steps"],"watch_until_next_review":[""]}',
         {review:rev, previous_review: (S.reviews||[]).slice(-1)[0]||null, days_tracked: rangeKeys(S.settings.start,to).length});
     }catch(e){ toast('Saved without a recommendation: '+e.message); }
     S.reviews=(S.reviews||[]).concat([rev]); save(); window._srVotes={};
