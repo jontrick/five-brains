@@ -4,7 +4,7 @@ Shared record between Claude sessions (phone chat and the laptop Claude Code lan
 Add one line to "Changes" after every push, newest first.
 
 ## Now (5 Dec 2026)
-- Live version: **v1.22.5**.
+- Live version: **v1.22.6**.
 - First system review done 5 Dec. Outcome: 5 required ticks (morning, pulse, walk, water, evening), breathing at the end
   of a walk, one-view Trends, evening "what was enough" + tank left, "Someone flagged me", reports on demand (not scored).
 - Next: **Report for Dave** run around 14–15 Dec for the session on **16 Dec**. Next system review **Sat 6 Mar 2027**.
@@ -23,6 +23,7 @@ Add one line to "Changes" after every push, newest first.
 - Parked: meeting notes read through 5Brains (needs a VMC-safe route), work integration (`WORK_INTEGRATION_PLAN.md`).
 
 ## Changes
+- v1.22.6 · 14 Dec · phone · Report: "Share report" via the share sheet (iPhone home-screen apps can't print); Print kept for browsers
 - v1.22.5 · 5 Dec · phone · Report for Dave: tank left vs 20%, "what was enough" table, team flags vs own readings (no names)
 - v1.22.4 · 5 Dec · phone · "Someone flagged me" button (looked flat / at my best, who, note)
 - v1.22.3 · 5 Dec · phone · Weekly review and Report for Dave are on demand, not scored in the app review

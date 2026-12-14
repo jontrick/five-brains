@@ -550,7 +550,7 @@ table.tod th{color:var(--mut);font-weight:500}
   </div>
 </div>
 
-<div class="report" id="report"><div class="rp-bar"><button class="btn sm" id="rpClose">✕ Close</button><button class="btn sm" id="rpAI"><i data-ic="sparkle" class="sm mut"></i> Write AI summary</button><button class="btn sm pri" id="rpPrint" style="color:#0d1117">Save as PDF</button><button class="btn sm" id="rpHtml">Download</button><button class="btn sm" id="rpFull">Transcripts appendix: on</button></div><div class="rp" id="rp"></div></div>
+<div class="report" id="report"><div class="rp-bar"><button class="btn sm" id="rpClose">✕ Close</button><button class="btn sm" id="rpAI"><i data-ic="sparkle" class="sm mut"></i> Write AI summary</button><button class="btn sm pri" id="rpPrint" style="color:#0d1117">Share report</button><button class="btn sm" id="rpFull">Transcripts appendix: on</button></div><div class="rp" id="rp"></div></div>
 <div class="breathe" id="breathe"><div class="bt" id="bTxt">Get comfortable</div>
 <div class="bwrap"><svg class="bring" viewBox="0 0 240 240"><circle class="trk" cx="120" cy="120" r="110"/><circle class="arc" id="bArc" cx="120" cy="120" r="110"/></svg><div class="orb" id="orb"></div><div class="bsec" id="bSec"></div></div>
 <div id="bCnt" style="font-size:14px;opacity:.8">4 in · 6 out · 4 rounds</div>
@@ -584,7 +584,7 @@ table.tod th{color:var(--mut);font-weight:500}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-var APP_VERSION = '1.22.5';
+var APP_VERSION = '1.22.6';
 
 // ───────────────────────── config ─────────────────────────
 var SUPABASE_URL = 'https://mxtowhccuqarszcwpbkq.supabase.co';
@@ -2290,10 +2290,15 @@ function bindSettings(){
   $('#isOpen').onclick=openIdeaSweep;
   $('#rpClose').onclick=closeReport; $('#rpAI').onclick=reportAI;
   $('#rpFull').onclick=function(){ S.settings.reportFull=(S.settings.reportFull===false); save(); this.textContent='Transcripts appendix: '+(S.settings.reportFull!==false?'on':'off'); renderReport(); };
-  $('#rpPrint').onclick=function(){ try{ window.print(); }catch(e){ toast('Use Download, open it in Safari, then Share → Print'); } };
-  $('#rpHtml').onclick=function(){ var css=Array.prototype.map.call(document.querySelectorAll('style'),function(x){return x.textContent;}).join('\n');
+  // iPhone home-screen apps can't print or download, so the report goes out through the share sheet as a file:
+  // share it to Claude (to turn into a PDF), to Files, or to Mail. In a normal browser, Print still works.
+  function reportFile(){ var css=Array.prototype.map.call(document.querySelectorAll('style'),function(x){return x.textContent;}).join('\n');
     var html='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>5 Brains report '+todayKey()+'</title><style>'+css+' .report{position:static;display:block}</style></head><body class="printing"><div class="report on"><div class="rp">'+$('#rp').innerHTML+'</div></div></body></html>';
-    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([html],{type:'text/html'})); a.download='5brains-report-'+todayKey()+'.html'; a.click(); };
+    return new File([html],'5brains-report-'+todayKey()+'.html',{type:'text/html'}); }
+  $('#rpPrint').onclick=async function(){ var f=reportFile(), standalone=(navigator.standalone||matchMedia('(display-mode: standalone)').matches);
+    if(navigator.canShare && navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f], title:'5 Brains report'}); toast('Shared. Send it to Claude to turn it into a PDF.'); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
+    if(!standalone){ try{ window.print(); return; }catch(e){} }
+    var a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; a.click(); toast('Saved the report file. Open it in Safari, then Share → Print to make a PDF.'); };
   $('#weeklyBtn').onclick=runWeekly;
 }
 
